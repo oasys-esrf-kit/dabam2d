@@ -18,10 +18,15 @@ if TYPE_CHECKING:
     from matplotlib.colors import Colormap
     from matplotlib.figure import Figure
 
-__all__ = ["plot_height_profile", "plot_height_cut", "show"]
+__all__ = ["plot_height_profile", "plot_slope_profile", "plot_height_cut", "show"]
 
 _AXES_UNITS = {"m": (1.0, "m"), "mm": (1e3, "mm"), "um": (1e6, "µm")}
 _HEIGHT_UNITS = {"um": (1e6, "µm"), "nm": (1e9, "nm"), "A": (1e10, "Å")}
+
+_SLOPE_UNITS = {
+    "rad": (1.0, "rad"), "mrad": (1e3, "mrad"), "urad": (1e6, "µrad"), "nrad": (1e9, "nrad"),
+}
+_SLOPE_LABELS = {"dzdx": "X slope", "dzdy": "Y slope"}
 
 
 def plot_height_profile(
@@ -29,6 +34,8 @@ def plot_height_profile(
     *,
     axes_unit: str = "mm",
     height_unit: str = "nm",
+    data_key: str = "z",
+    slope_unit: str = "urad",
     xmin: float | None = None,
     xmax: float | None = None,
     ymin: float | None = None,
@@ -43,7 +50,11 @@ def plot_height_profile(
     """Plot a surface dictionary whose x, y and z arrays are in metres.
 
     Use m, mm or um for both lateral axes, and um, nm or A for height.
-    Supply x and y limits in axes_unit and colour limits in height_unit.
+    Supply x and y limits in axes_unit and colour limits in the displayed
+    height or slope unit. Set data_key to select a different 2D array.
+    The keys dzdx and dzdy represent slopes in m/m and use slope_unit
+    (rad, mrad, urad or nrad). Their automatic colour limits are symmetric
+    about zero when both limits are omitted.
     None uses the corresponding automatic limit. Set aspect_ratio=False
     to fill the plot area for long, narrow surfaces. By default the plot
     preserves the physical aspect ratio. NaN heights are left blank.
@@ -55,12 +66,23 @@ def plot_height_profile(
     from matplotlib import pyplot as plt
     from mpl_toolkits.axes_grid1.anchored_artists import AnchoredSizeBar
 
-    (axis_factor, axis_label), (height_factor, height_label) = _display_units(axes_unit, height_unit)
+    quantity = _SLOPE_LABELS.get(data_key, "Height")
+    if data_key in _SLOPE_LABELS:
+        axis_factor, axis_label = _axis_display_unit(axes_unit)
+        if slope_unit not in _SLOPE_UNITS:
+            raise ValueError("slope_unit must be 'rad', 'mrad', 'urad', or 'nrad'")
+        value_factor, value_label = _SLOPE_UNITS[slope_unit]
+    else:
+        (axis_factor, axis_label), (value_factor, value_label) = _display_units(axes_unit, height_unit)
     _validate_limits(xmin, xmax, "x")
     _validate_limits(ymin, ymax, "y")
-    _validate_limits(vmin, vmax, "height")
+    _validate_limits(vmin, vmax, quantity.lower())
 
-    x, y, z = _order_surface(*(_real_array(surface[key]) for key in ("x", "y", "z")))
+    x, y, values = _order_surface(*(_real_array(surface[key]) for key in ("x", "y", data_key)))
+    values = values * value_factor
+    if data_key in _SLOPE_LABELS and vmin is None and vmax is None:
+        extent = np.max(np.abs(values[np.isfinite(values)]), initial=0.0) or 1.0
+        vmin, vmax = -extent, extent
     if ax is None:
         fig, ax = plt.subplots(layout="constrained")
     else:
@@ -69,7 +91,7 @@ def plot_height_profile(
     mesh = ax.pcolormesh(
         x * axis_factor,
         y * axis_factor,
-        z * height_factor,
+        values,
         cmap=cmap,
         shading="nearest",
         vmin=vmin,
@@ -82,7 +104,7 @@ def plot_height_profile(
     )
     ax.set_xlim(left=xmin, right=xmax)
     ax.set_ylim(bottom=ymin, top=ymax)
-    fig.colorbar(mesh, ax=ax, label=f"Height ({height_label})")
+    fig.colorbar(mesh, ax=ax, label=f"{quantity} ({value_label})")
 
     if scale_bar:
         left, right = ax.get_xlim()
@@ -96,6 +118,30 @@ def plot_height_profile(
         ax.add_artist(bar)
 
     return fig, ax
+
+
+def plot_slope_profile(
+    surface: Mapping[str, np.ndarray],
+    direction: str = "x",
+    *,
+    slope_unit: str = "urad",
+    cmap: str | Colormap = "RdBu_r",
+    **kwargs,
+) -> tuple[Figure, Axes]:
+    """Plot one slope component from processing.surface_gradients.
+
+    Accept x, h, hor or horizontal for dzdx, and y, v, ver or vertical
+    for dzdy, ignoring case. Additional plotting options are forwarded
+    to plot_height_profile. Colour limits use slope_unit.
+    """
+    direction = direction.casefold()
+    if direction in ("x", "h", "hor", "horizontal"):
+        data_key = "dzdx"
+    elif direction in ("y", "v", "ver", "vertical"):
+        data_key = "dzdy"
+    else:
+        raise ValueError("direction must be x or horizontal, or y or vertical")
+    return plot_height_profile(surface, data_key=data_key, slope_unit=slope_unit, cmap=cmap, **kwargs)
 
 
 def plot_height_cut(
@@ -162,11 +208,16 @@ def show(*, block: bool | None = None) -> None:
 
 
 def _display_units(axes_unit, height_unit):
-    if axes_unit not in _AXES_UNITS:
-        raise ValueError("axes_unit must be 'm', 'mm', or 'um'")
+    axis_unit = _axis_display_unit(axes_unit)
     if height_unit not in _HEIGHT_UNITS:
         raise ValueError("height_unit must be 'um', 'nm', or 'A'")
-    return _AXES_UNITS[axes_unit], _HEIGHT_UNITS[height_unit]
+    return axis_unit, _HEIGHT_UNITS[height_unit]
+
+
+def _axis_display_unit(axes_unit):
+    if axes_unit not in _AXES_UNITS:
+        raise ValueError("axes_unit must be 'm', 'mm', or 'um'")
+    return _AXES_UNITS[axes_unit]
 
 
 def _validate_limits(lower, upper, label):

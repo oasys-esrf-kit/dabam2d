@@ -17,6 +17,7 @@ __all__ = [
     "flip_surface",
     "rotate_surface",
     "slice_surface",
+    "surface_gradients",
 ]
 
 
@@ -181,6 +182,25 @@ def slice_surface(
         profile = (1 - weight) * cuts[lower] + weight * cuts[upper]
 
     return {"axis": axis.copy(), "profile": profile, "position": position, "direction": direction}
+
+
+def surface_gradients(surface: Mapping[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """Return a surface with dzdx and dzdy slope arrays in metres per metre.
+
+    The axes require at least two samples each and may be nonuniform.
+    The returned axes are increasing, with both slopes indexed like z[y, x].
+    Boundary differences are one-sided. Missing heights yield NaN slopes
+    at those positions and wherever a difference uses a missing sample.
+    """
+    x, y, z = _surface_arrays(surface)
+    if x.size < 2 or y.size < 2:
+        raise ValueError("surface gradients require at least two samples along each axis")
+
+    dzdy, dzdx = np.gradient(z, y, x)
+    missing = np.isnan(z)
+    dzdx[missing] = np.nan
+    dzdy[missing] = np.nan
+    return {**surface, "x": x, "y": y, "z": z, "dzdx": dzdx, "dzdy": dzdy}
 
 
 def _surface_arrays(surface):
