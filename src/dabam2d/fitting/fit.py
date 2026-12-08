@@ -46,8 +46,6 @@ from .polynomial import (
     _evaluate_modes,
     calc_chebyshev,
     calc_chebyshev_basis,
-    calc_legendre,
-    calc_legendre_basis,
     calc_zern_circ_basis,
     calc_zernike_circ,
     calc_zernike_rec,
@@ -177,123 +175,6 @@ def fit_zernike_circ(wavefront, zern_data={}, nmodes=37, startmode=1, fitweight=
         err.append(np.abs(fitresid).mean()**2.0)
 
     return (wf_zern_vec, wf_zern_rec, fitdiff)
-
-
-
-def fit_legendre(wavefront, leg_data={}, nmodes=44, startmode=1, fitweight=None, center=(-0.5, -0.5), rad=-0.5,
-                    rec_leg=True, err=None):
-
-    """
-    Fit **nmodes** Legendre modes to a **wavefront**. The **wavefront** will be fit to Legendre modes for a circle with
-    radius **rad** with origin at **center**. **weigh** is a weighting mask used when fitting the modes. If **center**
-    or **rad** are between 0 and -1, the values will be interpreted as fractions of the image shape. **startmode**
-    indicates the Legendre mode (Noll index) to start fitting with, i.e. ***startmode** = 4 will skip piston, tip and
-    tilt modes. Modes below this one will be set to zero, which means that if **startmode** == **nmodes**, the returned
-    vector will be all zeroes. This parameter is intended to ignore low order modes when fitting (piston, tip, tilt) as
-    these can sometimes not be derived from data. If **err** is an empty list, it will be filled with measures for the
-    fitting error:
-    1. Mean squared difference
-    2. Mean absolute difference
-    3. Mean absolute difference squared
-
-    This function uses **leg_data** as cache. If this is not given, it will be generated.
-    See calc_legendre_basis() for details.
-
-    @param [in] wavefront Input wavefront to fit
-    @param [in] leg_data Legendre basis cache
-    @param [in] nmodes Number of modes to fit
-    @param [in] startmode Start fitting at this mode (Noll index)
-    @param [in] fitweight Mask to use as weights when fitting
-    @param [in] center Center of Legendre modes to fit
-    @param [in] rad Radius of Legendre modes to fit
-    @param [in] rec_leg Reconstruct Legendre modes and calculate errors.
-    @param [out] err Fitting errors
-    @return Tuple of (wf_zern_vec, wf_zern_rec, fitdiff) where the first element is a vector of Legendre mode amplitudes,
-    the second element is a full 2D Legendre reconstruction and the last element is the 2D difference between the input
-    wavefront and the full reconstruction.
-    @see See calc_legendre_basis() for details on **leg_data** cache
-    """
-    zern_data = leg_data
-    rec_zern = rec_leg
-    if (rad < -1 or min(center) < -1):
-        raise ValueError("illegal radius or center < -1")
-    elif (rad > 0.5*max(wavefront.shape)):
-        raise ValueError("radius exceeds wavefront shape?")
-    elif (max(center) > max(wavefront.shape)-rad):
-        raise ValueError("fitmask shape exceeds wavefront shape?")
-    elif (startmode	< 1):
-        raise ValueError("startmode<1 is not a valid Noll index")
-
-    # Convert rad and center if coordinates are fractional
-    if (rad < 0):
-        npix = -rad * 2 * np.array(wavefront.shape)
-    if (min(center) < 0):
-        center = -np.r_[center] * wavefront.shape
-
-    # Convert rad and center if coordinates are fractional
-    xslice = slice(int(center[1]-npix[1]/2), int(center[1]+npix[1]/2))
-    yslice = slice(int(center[0]-npix[0]/2), int(center[0]+npix[0]/2))
-
-    # Compute Zernike basis if absent
-    if (not ( 'modes' in zern_data.keys())):
-        tmp_zern = calc_legendre_basis(nmodes, npix)
-        zern_data['modes'] = tmp_zern['modes']
-        zern_data['modesmat'] = tmp_zern['modesmat']
-        zern_data['covmat'] = tmp_zern['covmat']
-        zern_data['covmat_in'] = tmp_zern['covmat_in']
-        zern_data['mask'] = tmp_zern['mask']
-    # Compute Zernike basis if insufficient
-    elif (nmodes > len(zern_data['modes']) or
-        zern_data['modes'][0].shape != (npix[0], npix[1])):
-        tmp_zern = calc_legendre_basis(nmodes, npix)
-        # This data already exists, overwrite it with new data
-        zern_data['modes'] = tmp_zern['modes']
-        zern_data['modesmat'] = tmp_zern['modesmat']
-        zern_data['covmat'] = tmp_zern['covmat']
-        zern_data['covmat_in'] = tmp_zern['covmat_in']
-        zern_data['mask'] = tmp_zern['mask']
-
-    zern_basis = zern_data['modes'][:nmodes]
-    zern_basismat = zern_data['modesmat'][:nmodes]
-    grid_mask = zern_data['mask']
-
-    wf_zern_vec = 0
-    grid_vec = grid_mask.reshape(-1)
-    # if (fitweight != None):
-    if (fitweight is not None):
-        # Weighed LSQ fit with data. Only fit inside grid_mask
-
-        # Multiply weight with binary mask, reshape to vector
-        weight = ((fitweight[yslice, xslice])[grid_mask]).reshape(1,-1)
-
-        # LSQ fit with weighed data
-        wf_w = ((wavefront[yslice, xslice])[grid_mask]).reshape(1,-1) * weight
-        wf_zern_vec = np.linalg.lstsq((zern_basismat[:, grid_vec] * weight).T, wf_w.ravel())[0]
-    else:
-        # LSQ fit with data. Only fit inside grid_mask
-        wf_w = ((wavefront[yslice, xslice])[grid_mask]).reshape(1,-1)
-        wf_zern_vec = np.linalg.lstsq(zern_basismat[:, grid_vec].T, wf_w.ravel(),rcond=None)[0]
-
-    wf_zern_vec[:startmode-1] = 0
-
-    # Calculates full Zernike phase & fitting error
-    if (rec_zern):
-        wf_zern_rec = calc_zernike_rec(wf_zern_vec, zern_data=zern_data, npix=wavefront.shape)
-        fitdiff = (wf_zern_rec - wavefront[yslice, xslice])
-        fitdiff[grid_mask == False] = fitdiff[grid_mask].mean()
-    else:
-        wf_zern_rec = None
-        fitdiff = None
-
-    if (err != None):
-        # For calculating scalar fitting qualities, only use the area inside the mask
-        fitresid = fitdiff[grid_mask == True]
-        err.append((fitresid**2.0).mean())
-        err.append(np.abs(fitresid).mean())
-        err.append(np.abs(fitresid).mean()**2.0)
-
-    return (wf_zern_vec, wf_zern_rec, fitdiff)
-
 
 
 def fit_chebyshev(wavefront, leg_data={}, nmodes=44, startmode=1, fitweight=None, center=(-0.5, -0.5), rad=-0.5,
