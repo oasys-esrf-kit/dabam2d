@@ -111,8 +111,14 @@ Functions written to mimic the ones from 'libtim-py': Rafael Celestre - ESRF (18
 '''
 
 import warnings
+from collections.abc import Sequence
+from math import isqrt
+from operator import index
 
 import numpy as np
+from scipy.special import eval_legendre
+
+from ..io import _ordered_axis, _real_array
 
 
 def noll_to_zern(j):
@@ -982,3 +988,100 @@ def zernike_rec(j, a, rho, phi):
     elif j == 15:
         return (np.sqrt(21)/(2*a**3*(1-a**2)*np.sqrt(1-3*a**2+4*a**4-2*a**6))) * \
                (5*(1-a**2)**2*x**2-5*a**4*y**2-a**2*(3-9*a**2+6*a**4))*x*y
+
+
+def polynomial_modes(
+    x: np.ndarray,
+    y: np.ndarray,
+    *,
+    basis: str,
+    modes: int | Sequence[int],
+    coefficients: Sequence[float] | np.ndarray | None = None,
+) -> dict[str, np.ndarray | dict[str, object]]:
+    """Generate a surface by summing weighted polynomial modes.
+
+    Parameters
+    ----------
+    x, y : array_like
+        Finite, strictly monotonic 1D axes with at least two samples each.
+    basis : str
+        Currently "legendre". Each axis is independently mapped onto [-1, 1].
+        The modes are products of standard Legendre polynomials with P_n(1)=1.
+    modes : int or sequence of int
+        A positive integer selects modes 1 through that integer. A sequence
+        selects exactly the supplied positive, distinct mode numbers in order.
+        Legendre degree pairs (x_degree, y_degree) are ordered by increasing
+        total degree, with descending x degree within each total degree.
+    coefficients : array_like, optional
+        One finite real weight per selected mode, in the same order as modes.
+        Defaults to one for each mode.
+
+    Returns
+    -------
+    dict
+        Original axes, a 2D `z` array of shape (len(y), len(x)), and `meta`
+        containing the basis, ordered modes, degree pairs, and coefficients.
+        To generate an individual mode, select it with a one-element list.
+    """
+    x, y, values, meta = _evaluate_modes(x, y, basis=basis, modes=modes)
+    count = values.shape[0]
+    weights = np.ones(count) if coefficients is None else _real_array(coefficients)
+    if weights.shape != (count,) or not np.isfinite(weights).all():
+        raise ValueError("coefficients must contain one finite weight per selected mode")
+
+    z = np.tensordot(weights, values, axes=(0, 0))
+    return {"x": x, "y": y, "z": z, "meta": {**meta, "coefficients": weights}}
+
+
+def _evaluate_modes(
+    x: np.ndarray,
+    y: np.ndarray,
+    *,
+    basis: str,
+    modes: int | Sequence[int],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, object]]:
+    if basis != "legendre":
+        raise ValueError(f"unsupported polynomial basis: {basis!r}; expected 'legendre'")
+
+    mode_numbers = _mode_numbers(modes)
+    x, y = _real_array(x), _real_array(y)
+    x_normalized = _normalize_axis(x, "x")
+    y_normalized = _normalize_axis(y, "y")
+    degree_pairs = [_legendre_degrees(mode) for mode in mode_numbers]
+
+    values = np.stack([
+        eval_legendre(y_degree, y_normalized)[:, None]
+        * eval_legendre(x_degree, x_normalized)[None, :]
+        for x_degree, y_degree in degree_pairs
+    ])
+    meta = {"basis": basis, "modes": mode_numbers, "degree_pairs": degree_pairs}
+    return x, y, values, meta
+
+
+def _mode_numbers(modes: int | Sequence[int]) -> list[int]:
+    try:
+        count = index(modes)
+    except TypeError:
+        numbers = [index(mode) for mode in modes]
+    else:
+        numbers = list(range(1, count + 1))
+    if not numbers or min(numbers) < 1:
+        raise ValueError("modes must select positive mode numbers")
+    if len(set(numbers)) != len(numbers):
+        raise ValueError("mode numbers must be distinct")
+    return numbers
+
+
+def _normalize_axis(axis: np.ndarray, name: str) -> np.ndarray:
+    if axis.ndim != 1 or axis.size < 2:
+        raise ValueError(f"{name} must be a one-dimensional axis with at least two samples")
+    ordered, _ = _ordered_axis(axis)
+    return 2 * ((axis - ordered[0]) / (ordered[-1] - ordered[0])) - 1
+
+
+def _legendre_degrees(mode: int) -> tuple[int, int]:
+    # Each total-degree group starts at a triangular number (zero-based).
+    offset = mode - 1
+    total_degree = (isqrt(8 * offset + 1) - 1) // 2
+    y_degree = offset - total_degree * (total_degree + 1) // 2
+    return total_degree - y_degree, y_degree
