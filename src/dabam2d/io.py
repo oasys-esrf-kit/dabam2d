@@ -50,7 +50,7 @@ _OPDX_SCALARS = {
 
 def read_height_profile(
     path: str | Path, *, axes_scale: float = 1.0, height_scale: float = 1.0
-) -> dict[str, np.ndarray]:
+) -> dict[str, np.ndarray | None]:
     """Load a height map with one-dimensional x and y and z indexed as z[y, x].
 
     Supports DABAM2D HDF5, Zygo MetroPro DAT, Zygo Mx DATX, Zygo XYZ
@@ -60,6 +60,7 @@ def read_height_profile(
     calibrated formats the reader decodes to metres before applying the scales.
     Known invalid heights are represented by NaN. Axes are returned in ascending
     order. The scales must be finite, and axes_scale must be nonzero.
+    The returned `meta` entry is initialized to None.
 
     Raises OSError for file access failures and ValueError for invalid or
     unsupported profile data.
@@ -107,7 +108,7 @@ def read_height_profile(
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError(f"{path}: {error}") from error
 
-    return {"x": x, "y": y, "z": z}
+    return {"x": x, "y": y, "z": z, "meta": None}
 
 
 def write_height_profile(
