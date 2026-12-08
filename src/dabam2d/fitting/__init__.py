@@ -1,11 +1,12 @@
 """Surface fitting and profile tools."""
 
 from .fit import fit_chebyshev, fit_legendre, fit_zernike_circ
-from .profiles import radial_mean
+from .profiles import projection_mean, radial_mean
 
 __all__ = [
     "fit_chebyshev",
     "fit_legendre",
     "fit_zernike_circ",
+    "projection_mean",
     "radial_mean",
 ]

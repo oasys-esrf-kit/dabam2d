@@ -1,15 +1,18 @@
 # SPDX-License-Identifier: CECILL-2.1
 # Copyright (c) 2026 ESRF - the European Synchrotron
 
-"""Azimuthal averages of sampled surfaces."""
+"""Radial and directional averages of sampled surfaces."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from operator import index
+from typing import Literal
 
 import numpy as np
 from scipy.interpolate import RegularGridInterpolator
+from scipy.sparse import coo_matrix
+from scipy.sparse.linalg import lsmr
 
 from ..io import _order_surface, _real_array
 
@@ -94,12 +97,12 @@ def radial_mean_interpolated(
 
 
 def radial_mean(
-    surface: Mapping[str, np.ndarray],
+    surface: Mapping[str, np.ndarray | Mapping[str, object] | None],
     *,
     r_max: float | None = None,
     nr: int | None = None,
     ntheta: int = 720,
-) -> dict[str, np.ndarray]:
+) -> dict[str, np.ndarray | dict[str, object]]:
     """Reconstruct the azimuthal mean on the original surface grid.
 
     Parameters
@@ -124,6 +127,7 @@ def radial_mean(
         The original axes and the fitted `z` in the input height units.
         Rings with any non-finite angular samples have no estimate. The
         reconstruction has NaN outside r_max and across unsupported rings.
+        Metadata is copied with `average` set to "radial".
     """
     input_x, input_y, z = (_real_array(surface[key]) for key in ("x", "y", "z"))
     x, y, z = _order_surface(input_x, input_y, z)
@@ -169,4 +173,75 @@ def radial_mean(
         ((input_y - y[0]) - half_y)[:, None],
     )
     fit = np.interp(pixel_radii, radii, means, left=np.nan, right=np.nan)
-    return {"x": input_x, "y": input_y, "z": fit}
+    meta = {**(surface.get("meta") or {}), "average": "radial"}
+    return {"x": input_x, "y": input_y, "z": fit, "meta": meta}
+
+
+def projection_mean(
+    surface: Mapping[str, np.ndarray | Mapping[str, object] | None],
+    *,
+    axis: Literal["x", "y", "both"] = "both",
+) -> dict[str, np.ndarray | dict[str, object]]:
+    """Fit directional means on a rectangular surface grid.
+
+    Parameters
+    ----------
+    surface : mapping
+        Monotonic one-dimensional axes `x` and `y`, and a real array
+        `z` with shape (len(y), len(x)).
+    axis : {"x", "y", "both"}, optional
+        "x" averages over rows and "y" averages over columns. "both"
+        fits the sum of an x profile and a y profile by unweighted least
+        squares over the finite samples.
+
+    Returns
+    -------
+    dict
+        The original axes and fitted `z` in the input height units.
+        Pixels with non-finite input heights have NaN fitted values.
+        Metadata is copied with `average` set to "projection_x",
+        "projection_y", or "projection_both".
+    """
+    if axis not in ("x", "y", "both"):
+        raise ValueError("axis must be 'x', 'y', or 'both'")
+    x, y, z = (_real_array(surface[key]) for key in ("x", "y", "z"))
+    _order_surface(x, y, z)
+    meta = {**(surface.get("meta") or {}), "average": f"projection_{axis}"}
+    valid = np.isfinite(z)
+    if not valid.any():
+        return {"x": x, "y": y, "z": np.full(z.shape, np.nan), "meta": meta}
+
+    if axis == "both":
+        if valid.all():
+            fit = z.mean(axis=0)[None, :] + (z.mean(axis=1) - z.mean())[:, None]
+        else:
+            fit = _fit_masked_projections(z, valid)
+    else:
+        reduction_axis = 0 if axis == "x" else 1
+        counts = valid.sum(axis=reduction_axis, keepdims=True)
+        totals = np.sum(z, axis=reduction_axis, where=valid, keepdims=True)
+        fit = np.divide(totals, counts, out=np.full_like(totals, np.nan), where=counts > 0)
+
+    return {"x": x, "y": y, "z": np.where(valid, fit, np.nan), "meta": meta}
+
+
+def _fit_masked_projections(z: np.ndarray, valid: np.ndarray) -> np.ndarray:
+    ny, nx = z.shape
+    rows, columns = np.nonzero(valid)
+    samples = np.arange(rows.size)
+    # Each observation depends on one x coefficient and one y coefficient.
+    design = coo_matrix(
+        (np.ones(2 * rows.size), (np.tile(samples, 2), np.concatenate((columns, nx + rows)))),
+        shape=(rows.size, nx + ny),
+    ).tocsr()
+    values = z[rows, columns]
+    offset = values.mean()
+    coefficients, status, *_ = lsmr(
+        design, values - offset, atol=1e-12, btol=1e-12, maxiter=4 * (nx + ny),
+    )
+    if status not in (0, 1, 2, 4, 5):
+        raise RuntimeError("joint projection mean fit did not converge")
+
+    fit = np.full(z.shape, np.nan)
+    fit[rows, columns] = offset + (coefficients[columns] + coefficients[nx + rows])
+    return fit
