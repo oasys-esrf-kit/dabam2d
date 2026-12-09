@@ -116,7 +116,7 @@ from math import isqrt
 from operator import index
 
 import numpy as np
-from scipy.special import eval_chebyt, eval_legendre
+from scipy.special import eval_chebyt, eval_jacobi, eval_legendre
 
 from ..io import _ordered_axis, _real_array
 
@@ -524,6 +524,7 @@ def polynomial_modes(
     basis: str,
     modes: int | Sequence[int],
     coefficients: Sequence[float] | np.ndarray | None = None,
+    radius: float | None = None,
 ) -> dict[str, np.ndarray | dict[str, object]]:
     """Generate a surface by summing weighted polynomial modes.
 
@@ -535,23 +536,30 @@ def polynomial_modes(
         "legendre" or "chebyshev" (first kind). Each axis is independently
         mapped onto [-1, 1]. Both families use unit endpoint normalization
         and form 2D modes as products of the two 1D polynomials.
+        "zernike_circular" uses a centered physical disk and unit RMS
+        normalization over the disk.
     modes : int or sequence of int
         A positive integer selects modes 1 through that integer. A sequence
         selects exactly the supplied positive, distinct mode numbers in order.
         Degree pairs (x_degree, y_degree) are ordered by increasing
         total degree, with descending x degree within each total degree.
+        Circular Zernike uses 1-based Noll indices.
     coefficients : array_like, optional
         One finite real weight per selected mode, in the same order as modes.
         Defaults to one for each mode.
+    radius : float, optional
+        Circular Zernike pupil radius in the units of x and y. Defaults to
+        half the shorter axis span. The pupil is centered at the grid midpoint.
 
     Returns
     -------
     dict
         Original axes, a 2D `z` array of shape (len(y), len(x)), and `meta`
-        containing the basis, ordered modes, degree pairs, and coefficients.
+        containing the basis, ordered modes, their degree or (n, m) pairs,
+        and coefficients. Circular Zernike values outside the pupil are NaN.
         To generate an individual mode, select it with a one-element list.
     """
-    x, y, values, meta = _evaluate_modes(x, y, basis=basis, modes=modes)
+    x, y, values, meta = _evaluate_modes(x, y, basis=basis, modes=modes, radius=radius)
     count = values.shape[0]
     weights = np.ones(count) if coefficients is None else _real_array(coefficients)
     if weights.shape != (count,) or not np.isfinite(weights).all():
@@ -567,18 +575,25 @@ def _evaluate_modes(
     *,
     basis: str,
     modes: int | Sequence[int],
+    radius: float | None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, object]]:
+    mode_numbers = _mode_numbers(modes)
+    x, y = _real_array(x), _real_array(y)
+    if basis == "zernike_circular":
+        values, meta = _circular_modes(x, y, mode_numbers, radius)
+        return x, y, values, {"basis": basis, "modes": mode_numbers, **meta}
+
+    if radius is not None:
+        raise ValueError("radius is only supported for the zernike_circular basis")
     if basis == "legendre":
         evaluate = eval_legendre
     elif basis == "chebyshev":
         evaluate = eval_chebyt
     else:
         raise ValueError(
-            f"unsupported polynomial basis: {basis!r}; expected 'legendre' or 'chebyshev'"
+            f"unsupported polynomial basis: {basis!r}; expected 'legendre', 'chebyshev', or 'zernike_circular'"
         )
 
-    mode_numbers = _mode_numbers(modes)
-    x, y = _real_array(x), _real_array(y)
     x_normalized = _normalize_axis(x, "x")
     y_normalized = _normalize_axis(y, "y")
     degree_pairs = [_cartesian_degrees(mode) for mode in mode_numbers]
@@ -607,10 +622,15 @@ def _mode_numbers(modes: int | Sequence[int]) -> list[int]:
 
 
 def _normalize_axis(axis: np.ndarray, name: str) -> np.ndarray:
+    low, high = _axis_bounds(axis, name)
+    return 2 * ((axis - low) / (high - low)) - 1
+
+
+def _axis_bounds(axis: np.ndarray, name: str) -> tuple[float, float]:
     if axis.ndim != 1 or axis.size < 2:
         raise ValueError(f"{name} must be a one-dimensional axis with at least two samples")
     ordered, _ = _ordered_axis(axis)
-    return 2 * ((axis - ordered[0]) / (ordered[-1] - ordered[0])) - 1
+    return float(ordered[0]), float(ordered[-1])
 
 
 def _cartesian_degrees(mode: int) -> tuple[int, int]:
@@ -619,3 +639,49 @@ def _cartesian_degrees(mode: int) -> tuple[int, int]:
     total_degree = (isqrt(8 * offset + 1) - 1) // 2
     y_degree = offset - total_degree * (total_degree + 1) // 2
     return total_degree - y_degree, y_degree
+
+
+
+def _circular_modes(
+    x: np.ndarray, y: np.ndarray, modes: list[int], radius: float | None,
+) -> tuple[np.ndarray, dict[str, object]]:
+    x_min, x_max = _axis_bounds(x, "x")
+    y_min, y_max = _axis_bounds(y, "y")
+    half_x = (x_max - x_min) / 2
+    half_y = (y_max - y_min) / 2
+    radius = min(half_x, half_y) if radius is None else float(radius)
+    if not np.isfinite(radius) or radius <= 0:
+        raise ValueError("radius must be finite and positive")
+
+    dx = ((x - x_min) - half_x)[None, :]
+    dy = ((y - y_min) - half_y)[:, None]
+    distance = np.hypot(dx, dy)
+    # Allow rounding at the pupil boundary, keeping rho in the unit disk.
+    inside = distance <= radius + 8 * np.finfo(float).eps * radius
+    rho = np.minimum(distance[inside] / radius, 1)
+    theta = np.arctan2(dy, dx)[inside]
+
+    nm_pairs = [noll_to_zern(mode) for mode in modes]
+    values = np.full((len(modes), y.size, x.size), np.nan)
+    for mode_values, (n, m) in zip(values, nm_pairs):
+        mode_values[inside] = _eval_zernike(n, m, rho, theta)
+
+    meta = {
+        "indexing": "noll",
+        "nm_pairs": nm_pairs,
+        "normalization": "unit_rms",
+        "center": (x_min + half_x, y_min + half_y),
+        "radius": radius,
+    }
+    return values, meta
+
+
+def _eval_zernike(n: int, m: int, rho: np.ndarray, theta: np.ndarray) -> np.ndarray:
+    """Evaluate a real Zernike mode with Noll normalization and angular signs."""
+    order = abs(m)
+    # R_n^order(rho) = rho**order * P_k^(0, order)(2*rho**2 - 1).
+    radial = rho**order * eval_jacobi((n - order) // 2, 0, order, 2 * rho**2 - 1)
+    if m == 0:
+        return np.sqrt(n + 1) * radial
+    angular = np.cos(m * theta) if m > 0 else np.sin(order * theta)
+    return np.sqrt(2 * (n + 1)) * radial * angular
