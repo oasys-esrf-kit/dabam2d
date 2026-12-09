@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: CECILL-2.1
 # Copyright (c) 2026 ESRF - the European Synchrotron
 
-"""Plot metrology height maps and line cuts."""
+"""Plot metrology height maps, line cuts, and polynomial coefficients."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from math import floor, log10
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
@@ -18,7 +18,10 @@ if TYPE_CHECKING:
     from matplotlib.colors import Colormap
     from matplotlib.figure import Figure
 
-__all__ = ["plot_height_profile", "plot_slope_profile", "plot_height_cut", "show"]
+__all__ = [
+    "plot_height_profile", "plot_slope_profile", "plot_height_cut",
+    "plot_polynomial_coefficients", "show",
+]
 
 _AXES_UNITS = {"m": (1.0, "m"), "mm": (1e3, "mm"), "um": (1e6, "µm")}
 _HEIGHT_UNITS = {"um": (1e6, "µm"), "nm": (1e9, "nm"), "A": (1e10, "Å")}
@@ -194,6 +197,95 @@ def plot_height_cut(
         xlim=(xmin, xmax),
         ylim=(ymin, ymax),
     )
+    return fig, ax
+
+
+def plot_polynomial_coefficients(
+    fitted: Mapping[str, object],
+    *,
+    height_unit: str = "nm",
+    notation: Literal["index", "noll", "pairs"] = "index",
+    ax: Axes | None = None,
+) -> tuple[Figure, Axes]:
+    """Plot signed coefficients from a fitted surface with heights in metres.
+
+    Plot modes from 1 through the last fitted mode, assigning zero to modes
+    omitted from the fit. Indexed labels use Noll numbering for circular
+    Zernike and the mode number for Legendre and Chebyshev. Indexed plots
+    label mode 1 and every fifth mode with their numbers, and use dots at
+    the other ticks. Set notation to "pairs" to display all index pairs. "noll" is an alias for
+    indexed notation on circular Zernike. Modes even about both axes are orange.
+
+    Pass an existing ax to embed the chart. Return the figure and axes
+    without showing the figure.
+    """
+    from matplotlib import pyplot as plt
+
+    from .fitting.polynomial import _cartesian_degrees, noll_to_zern
+
+    _, (factor, unit) = _display_units("m", height_unit)
+    meta = fitted.get("meta")
+    if not isinstance(meta, Mapping) or not {"basis", "modes", "coefficients"} <= meta.keys():
+        raise ValueError("expected polynomial fit metadata with basis, modes, and coefficients")
+
+    basis = meta["basis"]
+    symbols = {"legendre": "L", "chebyshev": "C", "zernike_circular": "Z"}
+    if basis not in symbols:
+        raise ValueError(f"unsupported polynomial basis: {basis!r}")
+    symbol = symbols[basis]
+    circular = basis == "zernike_circular"
+    if notation not in ("index", "noll", "pairs") or (notation == "noll" and not circular):
+        raise ValueError("use 'index' or 'pairs' notation, or 'noll' for circular Zernike")
+
+    coefficients = _real_array(meta["coefficients"])
+    modes = np.asarray(meta["modes"])
+    if (coefficients.ndim != 1 or coefficients.size == 0
+            or not np.isfinite(coefficients).all() or modes.shape != coefficients.shape
+            or modes.dtype.kind not in "iu" or np.any(modes < 1)
+            or np.unique(modes).size != modes.size):
+        raise ValueError("expected distinct positive mode numbers and matching finite coefficients")
+
+    count = int(modes.max())
+    positions = np.arange(1, count + 1)
+    heights = np.zeros(count)
+    heights[modes - 1] = coefficients * factor
+
+    mode_pair = noll_to_zern if circular else _cartesian_degrees
+    first, second = np.array([mode_pair(mode) for mode in range(1, count + 1)]).T
+    if circular:
+        highlighted = (second >= 0) & (second % 2 == 0)
+    else:
+        highlighted = (first % 2 == 0) & (second % 2 == 0)
+
+    if notation == "pairs":
+        if circular:
+            labels = [rf"$Z_{{{n}}}^{{{m}}}$" for n, m in zip(first, second)]
+        else:
+            labels = [rf"${symbol}_{{{m},{n}}}$" for m, n in zip(first, second)]
+        mode_label = "Mode (m,n)"
+    else:
+        labels = [
+            rf"${symbol}_{{{mode}}}$" if mode == 1 or mode % 5 == 0 else r"$\cdot$"
+            for mode in positions
+        ]
+        mode_label = "Mode"
+
+    if ax is None:
+        width_per_mode = 0.30 if notation == "pairs" else 0.18
+        width = max(7, 2 + width_per_mode * count)
+        fig, ax = plt.subplots(figsize=(width, 2.5), layout="constrained")
+    else:
+        fig = ax.get_figure()
+
+    ax.bar(positions, heights, color=np.where(highlighted, "#ED7703", "#64748B"), width=0.76)
+    ax.axhline(0, color="#475569", linewidth=0.8)
+    ax.set_axisbelow(True)
+    ax.grid(axis="both", color="#E2E8F0", linewidth=0.7)
+    for spine in ax.spines.values():
+        spine.set_visible(True)
+        spine.set_linestyle("-")
+    ax.set_xticks(positions, labels, ha="center")
+    ax.set(xlim=(0.35, count + 0.65), xlabel=mode_label, ylabel=f"({unit})")
     return fig, ax
 
 
