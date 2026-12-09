@@ -116,7 +116,7 @@ from math import isqrt
 from operator import index
 
 import numpy as np
-from scipy.special import eval_legendre
+from scipy.special import eval_chebyt, eval_legendre
 
 from ..io import _ordered_axis, _real_array
 
@@ -768,12 +768,13 @@ def polynomial_modes(
     x, y : array_like
         Finite, strictly monotonic 1D axes with at least two samples each.
     basis : str
-        Currently "legendre". Each axis is independently mapped onto [-1, 1].
-        The modes are products of standard Legendre polynomials with P_n(1)=1.
+        "legendre" or "chebyshev" (first kind). Each axis is independently
+        mapped onto [-1, 1]. Both families use unit endpoint normalization
+        and form 2D modes as products of the two 1D polynomials.
     modes : int or sequence of int
         A positive integer selects modes 1 through that integer. A sequence
         selects exactly the supplied positive, distinct mode numbers in order.
-        Legendre degree pairs (x_degree, y_degree) are ordered by increasing
+        Degree pairs (x_degree, y_degree) are ordered by increasing
         total degree, with descending x degree within each total degree.
     coefficients : array_like, optional
         One finite real weight per selected mode, in the same order as modes.
@@ -803,18 +804,24 @@ def _evaluate_modes(
     basis: str,
     modes: int | Sequence[int],
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, object]]:
-    if basis != "legendre":
-        raise ValueError(f"unsupported polynomial basis: {basis!r}; expected 'legendre'")
+    if basis == "legendre":
+        evaluate = eval_legendre
+    elif basis == "chebyshev":
+        evaluate = eval_chebyt
+    else:
+        raise ValueError(
+            f"unsupported polynomial basis: {basis!r}; expected 'legendre' or 'chebyshev'"
+        )
 
     mode_numbers = _mode_numbers(modes)
     x, y = _real_array(x), _real_array(y)
     x_normalized = _normalize_axis(x, "x")
     y_normalized = _normalize_axis(y, "y")
-    degree_pairs = [_legendre_degrees(mode) for mode in mode_numbers]
+    degree_pairs = [_cartesian_degrees(mode) for mode in mode_numbers]
 
     values = np.stack([
-        eval_legendre(y_degree, y_normalized)[:, None]
-        * eval_legendre(x_degree, x_normalized)[None, :]
+        evaluate(y_degree, y_normalized)[:, None]
+        * evaluate(x_degree, x_normalized)[None, :]
         for x_degree, y_degree in degree_pairs
     ])
     meta = {"basis": basis, "modes": mode_numbers, "degree_pairs": degree_pairs}
@@ -842,7 +849,7 @@ def _normalize_axis(axis: np.ndarray, name: str) -> np.ndarray:
     return 2 * ((axis - ordered[0]) / (ordered[-1] - ordered[0])) - 1
 
 
-def _legendre_degrees(mode: int) -> tuple[int, int]:
+def _cartesian_degrees(mode: int) -> tuple[int, int]:
     # Each total-degree group starts at a triangular number (zero-based).
     offset = mode - 1
     total_degree = (isqrt(8 * offset + 1) - 1) // 2
