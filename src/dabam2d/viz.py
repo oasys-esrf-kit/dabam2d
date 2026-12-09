@@ -373,7 +373,8 @@ def plot_polynomial_coefficients(
     Zernike and the mode number for Legendre and Chebyshev. Indexed plots
     label mode 1 and every fifth mode with their numbers, and use dots at
     the other ticks. Set notation to "pairs" to display all index pairs. "noll" is an alias for
-    indexed notation on circular Zernike. Modes even about both axes are orange.
+    indexed notation on circular Zernike. Orange highlights radial Zernike
+    modes and Cartesian modes even about both axes.
 
     Pass an existing ax to embed the chart. Return the figure and axes
     without showing the figure.
@@ -412,7 +413,7 @@ def plot_polynomial_coefficients(
     mode_pair = noll_to_zern if circular else _cartesian_degrees
     first, second = np.array([mode_pair(mode) for mode in range(1, count + 1)]).T
     if circular:
-        highlighted = (second >= 0) & (second % 2 == 0)
+        highlighted = second == 0
     else:
         highlighted = (first % 2 == 0) & (second % 2 == 0)
 
