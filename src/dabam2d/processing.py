@@ -18,6 +18,7 @@ __all__ = [
     "rotate_surface",
     "slice_surface",
     "surface_gradients",
+    "filter_surface",
 ]
 
 
@@ -203,6 +204,122 @@ def surface_gradients(surface: Mapping[str, np.ndarray]) -> dict[str, np.ndarray
     return {**surface, "x": x, "y": y, "z": z, "dzdx": dzdx, "dzdy": dzdy}
 
 
+def filter_surface(
+    surface: Mapping[str, object],
+    cutoff_period: float | tuple[float, float],
+    *,
+    mode: str = "lowpass",
+    method: str = "gaussian",
+    order: int = 4,
+) -> dict[str, object]:
+    """Filter heights with a cutoff period in metres.
+
+    A scalar period gives the same cutoff in every direction. A pair
+    (period_x, period_y) sets the axial cutoffs independently. At the
+    corresponding spatial frequency (1 / period), Gaussian, Butterworth
+    and erf low-pass responses have half amplitude. Periods near the sampling
+    limit are interpretable only over the frequencies resolved by the grid.
+
+    The default Gaussian has a gradual roll-off. Use method="butterworth"
+    for the steeper response 1 / (1 + rho**(2 * order)), where rho is
+    the radial frequency normalized by the axial cutoffs. The order
+    controls steepness for Butterworth. Use method="ideal" for a hard FFT
+    cutoff or method="erf" for a tapered FFT cutoff. For erf, order is the
+    full 90%-to-10% amplitude transition width in units of the coarser of
+    the two bin spacings in normalized frequency.
+    All methods have a circular response with a scalar period and an
+    elliptical response with unequal periods.
+
+    Use lowpass, low-pass or low for smoothing, or highpass, high-pass
+    or high for the original height minus the smoothed height. Ideal and
+    erf use periodic boundaries. Gaussian and Butterworth use reflected
+    boundaries. All methods require a complete, regular grid.
+    Return one surface with increasing axes and filter settings in meta.
+    """
+    from scipy.fft import dctn, fftfreq, idctn, irfft2, rfft2, rfftfreq
+    from scipy.special import erfc, erfinv
+
+    mode = mode.casefold()
+    if mode in ("lowpass", "low-pass", "low"):
+        mode = "lowpass"
+    elif mode in ("highpass", "high-pass", "high"):
+        mode = "highpass"
+    else:
+        raise ValueError("mode must be lowpass, low-pass, low, highpass, high-pass or high")
+
+    if method not in ("gaussian", "butterworth", "ideal", "erf"):
+        raise ValueError("method must be gaussian, butterworth, ideal or erf")
+    if method in ("butterworth", "erf"):
+        if isinstance(order, (bool, np.bool_)):
+            raise ValueError("order must be a positive integer")
+        order = index(order)
+        if order < 1:
+            raise ValueError("order must be a positive integer")
+
+    periods = _real_array(cutoff_period)
+    if periods.ndim == 0:
+        periods = np.repeat(periods, 2)
+    if periods.shape != (2,) or not np.isfinite(periods).all() or np.any(periods <= 0):
+        raise ValueError("cutoff_period must be a positive finite period or (period_x, period_y)")
+    period_x, period_y = periods
+
+    x, y, z = _surface_arrays(surface)
+    dx = _regular_pitch(x, "x", operation="surface filtering")
+    dy = _regular_pitch(y, "y", operation="surface filtering")
+    if not np.isfinite(z).all():
+        raise ValueError("surface filtering requires finite heights; crop or fill missing samples first")
+
+    periodic = method in ("ideal", "erf")
+    if periodic:
+        fx = rfftfreq(x.size, dx)
+        fy = fftfreq(y.size, dy)
+    else:
+        # The DCT represents an even extension across the grid edges.
+        fx = np.arange(x.size) * (0.5 / x.size / dx)
+        fy = np.arange(y.size) * (0.5 / y.size / dy)
+
+    rho_squared = (fx[None, :] * period_x) ** 2 + (fy[:, None] * period_y) ** 2
+    if periodic:
+        if method == "ideal":
+            # Include bins at the cutoff despite roundoff in the normalized radius.
+            response = rho_squared <= 1 + 8 * np.finfo(rho_squared.dtype).eps
+        else:
+            width = order * max(period_x / (x.size * dx), period_y / (y.size * dy))
+            distance = (np.sqrt(rho_squared) - 1) / width
+            response = 0.5 * erfc(2 * erfinv(0.8) * distance)
+            response[0, 0] = 1  # Preserve absolute height in the low-pass output.
+        lowpass = irfft2(rfft2(z) * response, s=z.shape, axes=(-2, -1))
+    else:
+        if method == "gaussian":
+            response = np.exp(-np.log(2) * rho_squared)
+        else:
+            # Overflow at large orders gives the correct stop-band limit of zero.
+            with np.errstate(over="ignore"):
+                response = 1 / (1 + rho_squared**order)
+        coefficients = dctn(z, norm="ortho")
+        coefficients *= response
+        lowpass = idctn(coefficients, norm="ortho")
+    heights = lowpass if mode == "lowpass" else z - lowpass
+
+    meta = {
+        **(surface.get("meta") or {}),
+        "filter": {
+            "method": method,
+            "mode": mode,
+            "cutoff_period_m": (float(period_x), float(period_y)),
+            "cutoff_frequency_per_m": (1 / float(period_x), 1 / float(period_y)),
+            "cutoff_amplitude": 1.0 if method == "ideal" else 0.5,
+            "boundary": "periodic" if periodic else "reflect",
+        },
+    }
+    if method == "butterworth":
+        meta["filter"]["order"] = order
+    elif method == "erf":
+        meta["filter"]["transition_bins"] = order
+        meta["filter"]["transition_width_normalized"] = float(width)
+    return {**surface, "x": x, "y": y, "z": heights, "meta": meta}
+
+
 def _surface_arrays(surface):
     return _order_surface(*(_real_array(surface[key]) for key in ("x", "y", "z")))
 
@@ -211,13 +328,13 @@ def _reflect_axis(axis):
     return axis[0] + (axis[-1] - axis[::-1])
 
 
-def _regular_pitch(axis, name):
+def _regular_pitch(axis, name, *, operation="arbitrary rotation"):
     if axis.size < 2:
-        raise ValueError(f"arbitrary rotation requires at least two {name} samples")
+        raise ValueError(f"{operation} requires at least two {name} samples")
     pitch = (axis[-1] - axis[0]) / (axis.size - 1)
     # Native HDF5 profiles can contain regularly sampled axes rounded to float32.
     if not np.allclose(np.diff(axis), pitch, rtol=1e-4, atol=0):
-        raise ValueError(f"arbitrary rotation requires a regularly spaced {name} axis")
+        raise ValueError(f"{operation} requires a regularly spaced {name} axis")
     return pitch
 
 

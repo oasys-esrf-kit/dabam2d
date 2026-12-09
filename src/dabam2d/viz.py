@@ -209,7 +209,7 @@ def plot_psd_curve(
     xmax: float | None = None,
     ymin: float | None = None,
     ymax: float | None = None,
-    color: str | None = None,
+    color: str = "#21918c",
     label: str | None = None,
     show_cumulative: bool = False,
     ax: Axes | tuple[Axes, Axes] | np.ndarray | None = None,
@@ -226,6 +226,7 @@ def plot_psd_curve(
     a pair in stacked mode, without showing the figure.
     """
     from matplotlib import pyplot as plt
+    from matplotlib.ticker import AutoMinorLocator
 
     meta = spectrum.get("meta")
     kind = meta.get("psd_kind") if isinstance(meta, Mapping) else None
@@ -283,6 +284,7 @@ def plot_psd_curve(
     quantity = "Radial spatial frequency" if radial else "Spatial frequency"
     frequency_label = f"{quantity} ({frequency_unit})"
     psd_ax.set_ylabel(f"Height PSD ({power_unit})")
+    _psd_curve_grid(psd_ax)
     if xmin is not None or xmax is not None:
         psd_ax.set_xlim(left=xmin, right=xmax)
     if ymin is not None or ymax is not None:
@@ -299,6 +301,8 @@ def plot_psd_curve(
     psd_ax.set_xlabel("")
     psd_ax.tick_params(labelbottom=False)
     rms_ax.set(xlabel=frequency_label, ylabel=f"Cumulative RMS ({height_label})", yscale="linear")
+    rms_ax.yaxis.set_minor_locator(AutoMinorLocator())
+    _psd_curve_grid(rms_ax)
     return fig, (psd_ax, rms_ax)
 
 
@@ -319,7 +323,7 @@ def plot_psd_map(
 ) -> tuple[Figure, Axes]:
     """Plot a 2D PSD with signed frequency axes and logarithmic colour.
 
-    Limits are in the displayed units. Nonpositive PSD bins are blank.
+    Limits are in the displayed units. DC and nonpositive PSD bins are blank.
     A map without positive power has a colour bar only if both colour
     limits are supplied. Pass an existing ax to embed the map.
     Return the figure and axes without showing the figure.
@@ -336,7 +340,8 @@ def plot_psd_map(
     fx, fy, power = _order_surface(
         *(_real_array(spectrum[key]) for key in ("frequency_x", "frequency_y", "psd"))
     )
-    values = np.ma.masked_invalid(np.ma.masked_less_equal(power, 0)) * power_factor
+    dc = (fy[:, None] == 0) & (fx[None, :] == 0)
+    values = np.ma.masked_where(dc | (power <= 0) | ~np.isfinite(power), power) * power_factor
 
     if ax is None:
         fig, ax = plt.subplots(layout="constrained")
@@ -478,6 +483,12 @@ def _validate_limits(lower, upper, label):
             raise ValueError(f"{label} limits must be finite")
     if lower is not None and upper is not None and lower >= upper:
         raise ValueError(f"{label} minimum must be less than its maximum")
+
+
+def _psd_curve_grid(ax):
+    ax.set_axisbelow(True)
+    ax.grid(which="major", color="#CBD5E1", linewidth=0.8)
+    ax.grid(which="minor", color="#E2E8F0", linewidth=0.5)
 
 
 def _psd_display_units(axes_unit, height_unit, *, dimensions):
