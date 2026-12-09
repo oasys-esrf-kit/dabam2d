@@ -305,7 +305,7 @@ def fit_polynomial(
         Axes `x` and `y`, a real height array `z` of shape (len(y), len(x)),
         and optional `meta` to carry into the fit.
     basis : str
-        Polynomial family. Currently "legendre".
+        Polynomial family. Either "legendre" or "chebyshev" (first kind).
     modes : int or sequence of int
         A positive integer selects modes 1 through that integer. A sequence
         selects only the listed modes, in order.
