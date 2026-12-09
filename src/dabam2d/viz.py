@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: CECILL-2.1
 # Copyright (c) 2026 ESRF - the European Synchrotron
 
-"""Plot metrology height maps and line cuts."""
+"""Plot metrology height maps, line cuts, and polynomial coefficients."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from math import floor, log10
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
@@ -18,10 +18,18 @@ if TYPE_CHECKING:
     from matplotlib.colors import Colormap
     from matplotlib.figure import Figure
 
-__all__ = ["plot_height_profile", "plot_height_cut", "show"]
+__all__ = [
+    "plot_height_profile", "plot_slope_profile", "plot_height_cut",
+    "plot_polynomial_coefficients", "show",
+]
 
 _AXES_UNITS = {"m": (1.0, "m"), "mm": (1e3, "mm"), "um": (1e6, "µm")}
 _HEIGHT_UNITS = {"um": (1e6, "µm"), "nm": (1e9, "nm"), "A": (1e10, "Å")}
+
+_SLOPE_UNITS = {
+    "rad": (1.0, "rad"), "mrad": (1e3, "mrad"), "urad": (1e6, "µrad"), "nrad": (1e9, "nrad"),
+}
+_SLOPE_LABELS = {"dzdx": "X slope", "dzdy": "Y slope"}
 
 
 def plot_height_profile(
@@ -29,6 +37,8 @@ def plot_height_profile(
     *,
     axes_unit: str = "mm",
     height_unit: str = "nm",
+    data_key: str = "z",
+    slope_unit: str = "urad",
     xmin: float | None = None,
     xmax: float | None = None,
     ymin: float | None = None,
@@ -43,7 +53,11 @@ def plot_height_profile(
     """Plot a surface dictionary whose x, y and z arrays are in metres.
 
     Use m, mm or um for both lateral axes, and um, nm or A for height.
-    Supply x and y limits in axes_unit and colour limits in height_unit.
+    Supply x and y limits in axes_unit and colour limits in the displayed
+    height or slope unit. Set data_key to select a different 2D array.
+    The keys dzdx and dzdy represent slopes in m/m and use slope_unit
+    (rad, mrad, urad or nrad). Their automatic colour limits are symmetric
+    about zero when both limits are omitted.
     None uses the corresponding automatic limit. Set aspect_ratio=False
     to fill the plot area for long, narrow surfaces. By default the plot
     preserves the physical aspect ratio. NaN heights are left blank.
@@ -55,12 +69,23 @@ def plot_height_profile(
     from matplotlib import pyplot as plt
     from mpl_toolkits.axes_grid1.anchored_artists import AnchoredSizeBar
 
-    (axis_factor, axis_label), (height_factor, height_label) = _display_units(axes_unit, height_unit)
+    quantity = _SLOPE_LABELS.get(data_key, "Height")
+    if data_key in _SLOPE_LABELS:
+        axis_factor, axis_label = _axis_display_unit(axes_unit)
+        if slope_unit not in _SLOPE_UNITS:
+            raise ValueError("slope_unit must be 'rad', 'mrad', 'urad', or 'nrad'")
+        value_factor, value_label = _SLOPE_UNITS[slope_unit]
+    else:
+        (axis_factor, axis_label), (value_factor, value_label) = _display_units(axes_unit, height_unit)
     _validate_limits(xmin, xmax, "x")
     _validate_limits(ymin, ymax, "y")
-    _validate_limits(vmin, vmax, "height")
+    _validate_limits(vmin, vmax, quantity.lower())
 
-    x, y, z = _order_surface(*(_real_array(surface[key]) for key in ("x", "y", "z")))
+    x, y, values = _order_surface(*(_real_array(surface[key]) for key in ("x", "y", data_key)))
+    values = values * value_factor
+    if data_key in _SLOPE_LABELS and vmin is None and vmax is None:
+        extent = np.max(np.abs(values[np.isfinite(values)]), initial=0.0) or 1.0
+        vmin, vmax = -extent, extent
     if ax is None:
         fig, ax = plt.subplots(layout="constrained")
     else:
@@ -69,7 +94,7 @@ def plot_height_profile(
     mesh = ax.pcolormesh(
         x * axis_factor,
         y * axis_factor,
-        z * height_factor,
+        values,
         cmap=cmap,
         shading="nearest",
         vmin=vmin,
@@ -82,7 +107,7 @@ def plot_height_profile(
     )
     ax.set_xlim(left=xmin, right=xmax)
     ax.set_ylim(bottom=ymin, top=ymax)
-    fig.colorbar(mesh, ax=ax, label=f"Height ({height_label})")
+    fig.colorbar(mesh, ax=ax, label=f"{quantity} ({value_label})")
 
     if scale_bar:
         left, right = ax.get_xlim()
@@ -96,6 +121,30 @@ def plot_height_profile(
         ax.add_artist(bar)
 
     return fig, ax
+
+
+def plot_slope_profile(
+    surface: Mapping[str, np.ndarray],
+    direction: str = "x",
+    *,
+    slope_unit: str = "urad",
+    cmap: str | Colormap = "RdBu_r",
+    **kwargs,
+) -> tuple[Figure, Axes]:
+    """Plot one slope component from processing.surface_gradients.
+
+    Accept x, h, hor or horizontal for dzdx, and y, v, ver or vertical
+    for dzdy, ignoring case. Additional plotting options are forwarded
+    to plot_height_profile. Colour limits use slope_unit.
+    """
+    direction = direction.casefold()
+    if direction in ("x", "h", "hor", "horizontal"):
+        data_key = "dzdx"
+    elif direction in ("y", "v", "ver", "vertical"):
+        data_key = "dzdy"
+    else:
+        raise ValueError("direction must be x or horizontal, or y or vertical")
+    return plot_height_profile(surface, data_key=data_key, slope_unit=slope_unit, cmap=cmap, **kwargs)
 
 
 def plot_height_cut(
@@ -151,6 +200,95 @@ def plot_height_cut(
     return fig, ax
 
 
+def plot_polynomial_coefficients(
+    fitted: Mapping[str, object],
+    *,
+    height_unit: str = "nm",
+    notation: Literal["index", "noll", "pairs"] = "index",
+    ax: Axes | None = None,
+) -> tuple[Figure, Axes]:
+    """Plot signed coefficients from a fitted surface with heights in metres.
+
+    Plot modes from 1 through the last fitted mode, assigning zero to modes
+    omitted from the fit. Indexed labels use Noll numbering for circular
+    Zernike and the mode number for Legendre and Chebyshev. Indexed plots
+    label mode 1 and every fifth mode with their numbers, and use dots at
+    the other ticks. Set notation to "pairs" to display all index pairs. "noll" is an alias for
+    indexed notation on circular Zernike. Modes even about both axes are orange.
+
+    Pass an existing ax to embed the chart. Return the figure and axes
+    without showing the figure.
+    """
+    from matplotlib import pyplot as plt
+
+    from .fitting.polynomial import _cartesian_degrees, noll_to_zern
+
+    _, (factor, unit) = _display_units("m", height_unit)
+    meta = fitted.get("meta")
+    if not isinstance(meta, Mapping) or not {"basis", "modes", "coefficients"} <= meta.keys():
+        raise ValueError("expected polynomial fit metadata with basis, modes, and coefficients")
+
+    basis = meta["basis"]
+    symbols = {"legendre": "L", "chebyshev": "C", "zernike_circular": "Z"}
+    if basis not in symbols:
+        raise ValueError(f"unsupported polynomial basis: {basis!r}")
+    symbol = symbols[basis]
+    circular = basis == "zernike_circular"
+    if notation not in ("index", "noll", "pairs") or (notation == "noll" and not circular):
+        raise ValueError("use 'index' or 'pairs' notation, or 'noll' for circular Zernike")
+
+    coefficients = _real_array(meta["coefficients"])
+    modes = np.asarray(meta["modes"])
+    if (coefficients.ndim != 1 or coefficients.size == 0
+            or not np.isfinite(coefficients).all() or modes.shape != coefficients.shape
+            or modes.dtype.kind not in "iu" or np.any(modes < 1)
+            or np.unique(modes).size != modes.size):
+        raise ValueError("expected distinct positive mode numbers and matching finite coefficients")
+
+    count = int(modes.max())
+    positions = np.arange(1, count + 1)
+    heights = np.zeros(count)
+    heights[modes - 1] = coefficients * factor
+
+    mode_pair = noll_to_zern if circular else _cartesian_degrees
+    first, second = np.array([mode_pair(mode) for mode in range(1, count + 1)]).T
+    if circular:
+        highlighted = (second >= 0) & (second % 2 == 0)
+    else:
+        highlighted = (first % 2 == 0) & (second % 2 == 0)
+
+    if notation == "pairs":
+        if circular:
+            labels = [rf"$Z_{{{n}}}^{{{m}}}$" for n, m in zip(first, second)]
+        else:
+            labels = [rf"${symbol}_{{{m},{n}}}$" for m, n in zip(first, second)]
+        mode_label = "Mode (m,n)"
+    else:
+        labels = [
+            rf"${symbol}_{{{mode}}}$" if mode == 1 or mode % 5 == 0 else r"$\cdot$"
+            for mode in positions
+        ]
+        mode_label = "Mode"
+
+    if ax is None:
+        width_per_mode = 0.30 if notation == "pairs" else 0.18
+        width = max(7, 2 + width_per_mode * count)
+        fig, ax = plt.subplots(figsize=(width, 2.5), layout="constrained")
+    else:
+        fig = ax.get_figure()
+
+    ax.bar(positions, heights, color=np.where(highlighted, "#ED7703", "#64748B"), width=0.76)
+    ax.axhline(0, color="#475569", linewidth=0.8)
+    ax.set_axisbelow(True)
+    ax.grid(axis="both", color="#E2E8F0", linewidth=0.7)
+    for spine in ax.spines.values():
+        spine.set_visible(True)
+        spine.set_linestyle("-")
+    ax.set_xticks(positions, labels, ha="center")
+    ax.set(xlim=(0.35, count + 0.65), xlabel=mode_label, ylabel=f"({unit})")
+    return fig, ax
+
+
 def show(*, block: bool | None = None) -> None:
     """Display open Matplotlib figures using the active backend.
 
@@ -162,11 +300,16 @@ def show(*, block: bool | None = None) -> None:
 
 
 def _display_units(axes_unit, height_unit):
-    if axes_unit not in _AXES_UNITS:
-        raise ValueError("axes_unit must be 'm', 'mm', or 'um'")
+    axis_unit = _axis_display_unit(axes_unit)
     if height_unit not in _HEIGHT_UNITS:
         raise ValueError("height_unit must be 'um', 'nm', or 'A'")
-    return _AXES_UNITS[axes_unit], _HEIGHT_UNITS[height_unit]
+    return axis_unit, _HEIGHT_UNITS[height_unit]
+
+
+def _axis_display_unit(axes_unit):
+    if axes_unit not in _AXES_UNITS:
+        raise ValueError("axes_unit must be 'm', 'mm', or 'um'")
+    return _AXES_UNITS[axes_unit]
 
 
 def _validate_limits(lower, upper, label):
