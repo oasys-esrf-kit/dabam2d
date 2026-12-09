@@ -231,8 +231,8 @@ def filter_surface(
     elliptical response with unequal periods.
 
     Use lowpass, low-pass or low for smoothing, or highpass, high-pass
-    or high for the original height minus the smoothed height. Ideal and
-    erf use periodic boundaries. Gaussian and Butterworth use reflected
+    or high for the complementary component. The selected response is
+    applied directly in frequency space. Ideal and erf use periodic boundaries. Gaussian and Butterworth use reflected
     boundaries. All methods require a complete, regular grid.
     Return one surface with increasing axes and filter settings in meta.
     """
@@ -279,27 +279,30 @@ def filter_surface(
         fy = np.arange(y.size) * (0.5 / y.size / dy)
 
     rho_squared = (fx[None, :] * period_x) ** 2 + (fy[:, None] * period_y) ** 2
-    if periodic:
-        if method == "ideal":
-            # Include bins at the cutoff despite roundoff in the normalized radius.
-            response = rho_squared <= 1 + 8 * np.finfo(rho_squared.dtype).eps
-        else:
-            width = order * max(period_x / (x.size * dx), period_y / (y.size * dy))
-            distance = (np.sqrt(rho_squared) - 1) / width
-            response = 0.5 * erfc(2 * erfinv(0.8) * distance)
-            response[0, 0] = 1  # Preserve absolute height in the low-pass output.
-        lowpass = irfft2(rfft2(z) * response, s=z.shape, axes=(-2, -1))
+    low_pass = mode == "lowpass"
+    if method == "ideal":
+        # Include bins at the cutoff despite roundoff in the normalized radius.
+        keep = rho_squared <= 1 + 8 * np.finfo(rho_squared.dtype).eps
+        response = keep if low_pass else ~keep
+    elif method == "erf":
+        width = order * max(period_x / (x.size * dx), period_y / (y.size * dy))
+        distance = (np.sqrt(rho_squared) - 1) / width
+        argument = 2 * erfinv(0.8) * distance
+        response = 0.5 * erfc(argument if low_pass else -argument)
+        response[0, 0] = 1 if low_pass else 0
+    elif method == "gaussian":
+        exponent = -np.log(2) * rho_squared
+        response = np.exp(exponent) if low_pass else -np.expm1(exponent)
     else:
-        if method == "gaussian":
-            response = np.exp(-np.log(2) * rho_squared)
-        else:
-            # Overflow at large orders gives the correct stop-band limit of zero.
-            with np.errstate(over="ignore"):
-                response = 1 / (1 + rho_squared**order)
-        coefficients = dctn(z, norm="ortho")
-        coefficients *= response
-        lowpass = idctn(coefficients, norm="ortho")
-    heights = lowpass if mode == "lowpass" else z - lowpass
+        # A negative power evaluates the complement without cancellation.
+        # Infinite denominators yield zero at DC or deep in the stop band.
+        with np.errstate(divide="ignore", over="ignore"):
+            response = 1 / (1 + rho_squared ** (order if low_pass else -order))
+
+    if periodic:
+        heights = irfft2(rfft2(z) * response, s=z.shape, axes=(-2, -1))
+    else:
+        heights = idctn(dctn(z, norm="ortho") * response, norm="ortho")
 
     meta = {
         **(surface.get("meta") or {}),
