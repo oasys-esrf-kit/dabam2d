@@ -19,3 +19,7 @@ __pycache__/
 /context/
 /notes/
 *.ipynb
+
+*legacy*
+*tests*
+AGENTS.md
