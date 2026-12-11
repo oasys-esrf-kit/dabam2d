@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from matplotlib.figure import Figure
 
 __all__ = [
-    "plot_height_profile", "plot_slope_profile", "plot_height_cut",
+    "plot_height_profile", "plot_slope_profile", "plot_height_cut", "plot_slope_cut",
     "plot_psd_curve", "plot_psd_map", "plot_polynomial_coefficients", "show",
 ]
 
@@ -152,6 +152,8 @@ def plot_height_cut(
     *,
     axes_unit: str = "mm",
     height_unit: str = "nm",
+    data_key: str = "profile",
+    slope_unit: str = "urad",
     xmin: float | None = None,
     xmax: float | None = None,
     ymin: float | None = None,
@@ -161,17 +163,29 @@ def plot_height_cut(
 ) -> tuple[Figure, Axes]:
     """Plot a cut returned by processing.slice_surface, with values in metres.
 
-    The horizontal limits use axes_unit. The vertical limits use height_unit.
+    The horizontal limits use axes_unit. Plot the stored slope by setting
+    data_key="slope". Vertical limits use height_unit or slope_unit accordingly.
     The cut direction identifies the plotted and fixed coordinates.
     Missing heights appear as gaps in the line. Pass an existing ax to embed
     the plot. Return the figure and axes without showing the figure.
     """
     from matplotlib import pyplot as plt
 
-    (axis_factor, axis_label), (height_factor, height_label) = _display_units(axes_unit, height_unit)
+    if data_key == "slope":
+        axis_factor, axis_label = _axis_display_unit(axes_unit)
+        if slope_unit not in _SLOPE_UNITS:
+            raise ValueError("slope_unit must be 'rad', 'mrad', 'urad', or 'nrad'")
+        value_factor, value_label = _SLOPE_UNITS[slope_unit]
+        quantity = "Slope"
+    elif data_key == "profile":
+        (axis_factor, axis_label), (value_factor, value_label) = _display_units(axes_unit, height_unit)
+        quantity = "Height"
+    else:
+        raise ValueError("data_key must be 'profile' or 'slope'")
+
     _validate_limits(xmin, xmax, "position")
-    _validate_limits(ymin, ymax, "height")
-    axis, profile = (_real_array(cut[key]) for key in ("axis", "profile"))
+    _validate_limits(ymin, ymax, quantity.lower())
+    axis, profile = (_real_array(cut[key]) for key in ("axis", data_key))
     if axis.ndim != 1 or axis.size == 0 or profile.shape != axis.shape:
         raise ValueError("expected a nonempty 1D axis and a profile of the same shape")
 
@@ -189,15 +203,25 @@ def plot_height_cut(
     else:
         label, title = "Position", f"Cut at {position:g} {axis_label}"
 
-    ax.plot(axis * axis_factor, profile * height_factor, color=color, linewidth=1.5)
+    ax.plot(axis * axis_factor, profile * value_factor, color=color, linewidth=1.5)
     ax.set(
         xlabel=f"{label} ({axis_label})",
-        ylabel=f"Height ({height_label})",
+        ylabel=f"{quantity} ({value_label})",
         title=title,
         xlim=(xmin, xmax),
         ylim=(ymin, ymax),
     )
     return fig, ax
+
+
+def plot_slope_cut(
+    cut: Mapping[str, np.ndarray | float | str],
+    *,
+    slope_unit: str = "urad",
+    **kwargs,
+) -> tuple[Figure, Axes]:
+    """Plot slope values from processing.slice_gradients in the requested units."""
+    return plot_height_cut(cut, data_key="slope", slope_unit=slope_unit, **kwargs)
 
 
 def plot_psd_curve(
