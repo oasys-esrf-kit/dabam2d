@@ -49,7 +49,11 @@ _OPDX_SCALARS = {
 
 
 def read_height_profile(
-    path: str | Path, *, axes_scale: float = 1.0, height_scale: float = 1.0
+    path: str | Path,
+    *,
+    axes_scale: float = 1.0,
+    height_scale: float = 1.0,
+    center: bool = True,
 ) -> dict[str, np.ndarray | None]:
     """Load a height map with one-dimensional x and y and z indexed as z[y, x].
 
@@ -60,6 +64,8 @@ def read_height_profile(
     calibrated formats the reader decodes to metres before applying the scales.
     Known invalid heights are represented by NaN. Axes are returned in ascending
     order. The scales must be finite, and axes_scale must be nonzero.
+    By default the mean coordinate is subtracted from each axis. Set
+    center=False to retain the coordinate origin stored in the file.
     The returned `meta` entry is initialized to None.
 
     Raises OSError for file access failures and ValueError for invalid or
@@ -101,8 +107,9 @@ def read_height_profile(
             y = _real_array(y) * axes_scale
             z = z * height_scale
         x, y, z = _order_surface(x, y, z)
-        y -= np.nanmean(y)
-        x -= np.nanmean(x)
+        if center:
+            y -= np.nanmean(y)
+            x -= np.nanmean(x)
         if np.isinf(z).any():
             raise ValueError("scaled height exceeds the floating-point range")
     except (KeyError, TypeError, ValueError) as error:
