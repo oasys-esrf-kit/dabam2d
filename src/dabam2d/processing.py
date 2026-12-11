@@ -17,6 +17,7 @@ __all__ = [
     "flip_surface",
     "rotate_surface",
     "slice_surface",
+    "slice_gradients",
     "surface_gradients",
     "filter_surface",
 ]
@@ -183,6 +184,27 @@ def slice_surface(
         profile = (1 - weight) * cuts[lower] + weight * cuts[upper]
 
     return {"axis": axis.copy(), "profile": profile, "position": position, "direction": direction}
+
+
+def slice_gradients(
+    surface: Mapping[str, np.ndarray], direction: str, position: float
+) -> dict[str, np.ndarray | float | str]:
+    """Extract height and along-cut slope from a surface with both gradients.
+
+    Use the same coordinates and interpolation as slice_surface. A horizontal
+    cut uses dzdx and a vertical cut uses dzdy, both in metres per metre.
+    """
+    if "dzdx" not in surface or "dzdy" not in surface:
+        raise ValueError("surface gradients must include dzdx and dzdy")
+    cut = slice_surface(surface, direction, position)
+    component = "dzdx" if direction == "h" else "dzdy"
+    slope_cut = slice_surface(
+        {"x": surface["x"], "y": surface["y"], "z": surface[component]}, direction, position
+    )
+    return {
+        "axis": cut["axis"], "profile": cut["profile"], "slope": slope_cut["profile"],
+        "position": cut["position"], "direction": cut["direction"],
+    }
 
 
 def surface_gradients(surface: Mapping[str, np.ndarray]) -> dict[str, np.ndarray]:
