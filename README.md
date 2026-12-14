@@ -1,66 +1,70 @@
-# dabam2d - an open-source database of 2D metrology profiles
+# DABAM2D
 
-![alt text](https://github.com/oasys-esrf-kit/dabam2d/blob/main/poster.png)
+DABAM2D is a Python library for two-dimensional X-ray optics metrology. It reads, processes, and visualizes maps of mirrors, lenses, compound refractive lenses (CRLs), and other optical elements. It writes OASYS-compatible HDF5 files and builds searchable catalogs of measured profiles.
 
-Repository with files for 2D optical surfaces. They usually contain surface errors or surface shapes. 
+The library source lives in this repository. The official database will be published separately on [Hugging Face](https://huggingface.co/datasets/oasys-esrf-kit/dabam2d). The dataset is not public yet. The workflow below uses local files.
 
-Data files are data/dabam2d-xxxx.h5 and data/dabam2d-xxxx.txt with xxxx being their index. They are enumerated as:
-- *0*xxx for single x-ray lenses profiles of several materials and fabrication methods;
-- *1*xxx for stacked lenses (CRL);
-- *2*xxx for mirror profiles;
+## Installation
 
-The *.h5 file contains the surface data in Oasys surface_file format. Read it with: 
+DABAM2D requires Python 3.10 or later. From a checkout, install the library and its dependencies with:
 
-```commandline
-import h5py
-file = h5py.File(file_name, 'r')
-xx = file["surface_file" + "/X"][()]
-yy = file["surface_file" + "/Y"][()]
-zz = file["surface_file" + "/Z"][()]
-file.close()
+```bash
+python -m pip install .
 ```
 
-usually X is horizontal and Y vertical with respect to the beam. Z the height. Note that Z.shape is (Y.size, X.size).
+## Read and write a profile
 
-The *.txt file contains metadata:
+`read_height_profile()` reads OASYS/DABAM2D HDF5, Zygo MetroPro DAT, Zygo Mx DATX, Zygo XYZ Format, Wyko OPD, Bruker OPDx, SRW tabulated 2D surfaces, and comma-separated XYZ triplets. For uncalibrated text input, supply the coordinate and height scale factors needed to convert to metres.
 
-```commandline
-metadata = {
-    "YEAR_FABRICATION": YEAR_FABRICATION,
-    "SURFACE_SHAPE": SURFACE_SHAPE,
-    "FUNCTION": FUNCTION,
-    "RS": RS,                         # sagittal radius of curvature (hor. R if lenses)
-    "RM": RM,                         # meridional/tangential radius of curvature (ver. R if lenses)
-    "FOCUS_DIR": FOCUS_DIR,           # 1 for 1D and 2 for 2D or -1 for nor defined
-    "WIDTH": WIDTH,                   # horizontal geom. aperture if lenses
-    "LENGTH": LENGTH,                 # vertical geom. aperture if lenses
-    "THICK": THICK,
-    "SUBSTRATE": SUBSTRATE,
-    "COATING": COATING,
-    "MATERIAL": MATERIAL,
-    "FACILITY": FACILITY,             # beamline, if data from at-wavelength metrology
-    "INSTRUMENT": INSTRUMENT,         # technique, if data from at-wavelength metrology
-    "POLISHING": POLISHING,
-    "ENVIRONMENT": ENVIRONMENT,
-    "SCAN_DATE": SCAN_DATE,
-    "CALC_HEIGHT_LENGTH_RMS": CALC_HEIGHT_LENGTH_RMS,
-    "CALC_SLOPE__LENGTH_RMS": CALC_SLOPE__LENGTH_RMS,
-    "CALC_HEIGHT_WIDTH_RMS": CALC_HEIGHT_WIDTH_RMS,
-    "CALC_SLOPE_WIDTH_RMS": CALC_SLOPE_WIDTH_RMS,
-    "USER_EXAMPLE": USER_EXAMPLE,
-    "USER_REFERENCE": USER_REFERENCE,
-    "USER_ADDED_BY": USER_ADDED_BY,
-}
+```python
+from dabam2d.io import read_height_profile, write_height_profile
+from dabam2d.metadata import DabamMetadata
+
+surface = read_height_profile("measurement.h5", center=False)
+print(surface["z"].shape, surface["dabam"])
+
+metadata = DabamMetadata(
+    OPTIC="mirror",
+    SURFACE_SHAPE="toroid",
+    SUBSTRATE="Si",
+)
+write_height_profile("catalog/mirror.h5", surface, dabam=metadata)
 ```
 
-Data files can be accessed in Oasys (Surface/FEA Reader) using the URL: 
+Create the output folder before writing. The writer also accepts maps without contributor metadata by omitting the `dabam` argument.
+
+Each profile file stores `X`, `Y`, and `Z` in metres under `/surface_file`. The array follows the OASYS convention `Z[j, i]` at `(X[i], Y[j])`, and missing samples are represented by NaN. By default, the reader centres the coordinate axes. Pass `center=False` to preserve the stored origin.
+
+The optional `/metadata` group stores contributor fields as scalar datasets that can be inspected in an HDF5 viewer. The reader returns those fields as a `DabamMetadata` record under the `dabam` key, or `None` if the group is absent. `RM` and `RS` are the nominal meridional and sagittal radii in metres. In the DABAM2D bounce-up reference geometry, `RM` is vertical and `RS` is horizontal.
+
+For analysis, the library includes surface gradients and slicing, spatial filtering and profile blending, polynomial fitting, power spectral density calculations, and plotting.
+
+## Build and search a local catalog
+
+Store the profile HDF5 files together in a folder. The catalog builder produces a single `dabam2d-summary.json` containing relative profile paths, searchable contributor fields, and values calculated from each map. These include the X/Y spans, focus direction where known, and PV, RMS about the mean, and P99 minus P1 for the heights and gradients.
+
+```python
+from pathlib import Path
+
+from dabam2d.catalog import build_catalog, filter_catalog, load_catalog
+from dabam2d.io import read_height_profile
+
+folder = Path("catalog")
+counts = build_catalog(folder)
+catalog = load_catalog(folder)
+matches = filter_catalog(catalog, optic="mirror", width=(0.05, None))
+
+for entry in matches:
+    print(entry["path"], entry["WIDTH"], entry["HEIGHT"])
+    profile = read_height_profile(folder / entry["path"], center=False)
 ```
-https://github.com/oasys-esrf-kit/dabam2d/raw/main/data/dabam2d-xxxx.h5
-```
 
-Data files can be visualized using a h5 viewer (e.g. profile 10): https://h5web.panosc.eu/h5wasm?url=https://raw.githubusercontent.com/oasys-esrf-kit/dabam2d/main/data/dabam2d-0010.h5
+Filtering reads the loaded summary. The profile files are opened only when selected by the caller. Filters cover optic, nominal shape, substrate, `RM`, `RS`, width, length, and height RMS. Numeric ranges are inclusive, use metres, and accept `None` for an open bound. The builder reports unsupported files and surface maps without contributor metadata in the scan statistics. Invalid profile metadata stops the rebuild and preserves the previous summary.
 
+## OASYS and contributions
 
-### Contribution:
+The HDF5 surface layout is compatible with OASYS surface readers. The [example OASYS workspaces](oasys_workspaces/) illustrate lens and mirror workflows. Update their input paths to point to profiles available on your machine.
 
-Contact us to make your **metrology** profiles available online through DABAM2D - the open-source database of 2D metrology profiles.
+If you have metrology profiles to contribute, contact the project through the [issue tracker](https://github.com/oasys-esrf-kit/dabam2d/issues) to discuss the measurement, attribution, and permission to redistribute the data.
+
+DABAM2D software is released under the [CeCILL 2.1 license](LICENSE).

@@ -5,12 +5,32 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "dabam2d"
 version = "2026.12.11"
-description = "Tools for two-dimensional X-ray optics metrology"
-requires-python = ">=3.10"
-dependencies = ["numpy", "h5py", "matplotlib>=3.6", "scipy"]
+description = "Read, analyse, and catalogue two-dimensional X-ray optics metrology profiles"
 readme = "README.md"
+requires-python = ">=3.10"
 license = "CECILL-2.1"
-license-files = ["LICENSE", "LICENSE-MIT"]
+license-files = ["LICENSE"]
+authors = [{ name = "ESRF - The European Synchrotron" }]
+keywords = ["x-ray optics", "metrology", "surface profiles", "HDF5", "OASYS"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+dependencies = [
+    "numpy",
+    "h5py",
+    "matplotlib>=3.6",
+    "scipy",
+]
+
+[project.urls]
+Repository = "https://github.com/oasys-esrf-kit/dabam2d"
+Issues = "https://github.com/oasys-esrf-kit/dabam2d/issues"
+"Dataset (planned)" = "https://huggingface.co/datasets/oasys-esrf-kit/dabam2d"
 
 [tool.setuptools.packages.find]
 where = ["src"]
