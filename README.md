@@ -2,7 +2,9 @@
 
 DABAM2D is a Python library for two-dimensional X-ray optics metrology. It reads, processes, and visualizes maps of mirrors, lenses, compound refractive lenses (CRLs), and other optical elements. It writes OASYS-compatible HDF5 files and builds searchable catalogs of measured profiles.
 
-The library source lives in this repository. The official database will be published separately on [Hugging Face](https://huggingface.co/datasets/oasys-esrf-kit/dabam2d). The dataset is not public yet. The workflow below uses local files.
+The official DABAM2D dataset is hosted separately on [Hugging Face](https://huggingface.co/datasets/oasys-esrf-kit/dabam2d). The public pilot includes a lens, a compound refractive lens, a mirror, and a free-form profile.
+
+You can visualize HDF5 profiles in your browser with PaNOSC’s myHDF5 viewer. [Open the mirror example in myHDF5](https://myhdf5.hdfgroup.org/view?url=https://huggingface.co/datasets/oasys-esrf-kit/dabam2d/resolve/main/catalog/mirror-example.h5)
 
 ## Installation
 
@@ -67,4 +69,4 @@ The HDF5 surface layout is compatible with OASYS surface readers. The [example O
 
 If you have metrology profiles to contribute, contact the project through the [issue tracker](https://github.com/oasys-esrf-kit/dabam2d/issues) to discuss the measurement, attribution, and permission to redistribute the data.
 
-DABAM2D software is released under the [CeCILL 2.1 license](LICENSE).
+DABAM2D software is released under the [CeCILL 2.1 license](LICENSE). The published profiles and catalog use [CC BY-SA 4.0](https://huggingface.co/datasets/oasys-esrf-kit/dabam2d/blob/main/LICENSE).
