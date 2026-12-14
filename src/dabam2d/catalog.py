@@ -1,13 +1,17 @@
 # SPDX-License-Identifier: CECILL-2.1
 # Copyright (c) 2026 ESRF - the European Synchrotron
 
-"""Build a searchable JSON summary of a local DABAM2D collection."""
+"""Build, load, and search DABAM2D catalogs."""
 
 import json
+from collections.abc import Mapping
 from dataclasses import asdict
 from datetime import datetime, timezone
+from math import isfinite
+from numbers import Real
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from urllib.request import urlopen
 
 import h5py
 import numpy as np
@@ -15,10 +19,16 @@ import numpy as np
 from .io import read_height_profile
 from .processing import surface_gradients
 
-__all__ = ["build_catalog"]
+__all__ = ["build_catalog", "load_catalog", "filter_catalog"]
 
 _SUMMARY_NAME = "dabam2d-summary.json"
 _FLAT_RADIUS = 1e6
+_SUBSTRATE_ALIASES = {
+    "aluminium": "al", "aluminum": "al", "silicon": "si",
+    "beryllium": "be", "germanium": "ge", "diamond": "c*", "su8": "su-8",
+}
+
+_Bounds = tuple[float | None, float | None]
 
 
 def build_catalog(folder: str | Path) -> dict[str, str | int | list[str]]:
@@ -89,6 +99,114 @@ def build_catalog(folder: str | Path) -> dict[str, str | int | list[str]]:
     finally:
         pending.unlink(missing_ok=True)
     return statistics
+
+
+def load_catalog(source: str | Path) -> dict[str, object]:
+    """Load a summary from a local JSON file, database folder, or HTTPS URL.
+
+    The HTTPS URL must point to the summary JSON. Profile paths in the
+    returned records remain relative to the summary.
+    """
+    try:
+        if isinstance(source, str) and source.startswith("https://"):
+            with urlopen(source, timeout=30) as response:
+                catalog = json.load(response)
+        else:
+            path = Path(source)
+            if path.is_dir():
+                path = path / _SUMMARY_NAME
+            with path.open(encoding="utf-8") as stream:
+                catalog = json.load(stream)
+        if not isinstance(catalog, dict):
+            raise ValueError("catalog must be a JSON object")
+        _profiles(catalog)
+    except ValueError as error:
+        raise ValueError(f"{source}: {error}") from error
+    return catalog
+
+
+def filter_catalog(
+    catalog: Mapping[str, object],
+    *,
+    optic: str | None = None,
+    surface_shape: str | None = None,
+    substrate: str | None = None,
+    rm: _Bounds | None = None,
+    rs: _Bounds | None = None,
+    width: _Bounds | None = None,
+    length: _Bounds | None = None,
+    height_rms: _Bounds | None = None,
+) -> list[dict[str, object]]:
+    """Return matching entries in catalog order without opening profile files.
+
+    Text matches whole values, ignoring case and surrounding whitespace.
+    Common aliases match official substrate labels. Each numeric range
+    is an inclusive (minimum, maximum) pair in metres, with None for an
+    open end. Radii are signed and the flat marker is excluded from active
+    radius ranges. Unknown values fail active filters. All active filters
+    must match.
+    """
+    text_filters = {
+        key: _text_key(value, key)
+        for key, value in (("OPTIC", optic), ("SURFACE_SHAPE", surface_shape),
+                           ("SUBSTRATE", substrate))
+        if value is not None
+    }
+    bounds = {
+        key: _validate_bounds(key, value)
+        for key, value in (("RM", rm), ("RS", rs), ("WIDTH", width),
+                           ("LENGTH", length), ("HEIGHT_RMS", height_rms))
+        if value is not None and value != (None, None)
+    }
+    return [
+        profile for profile in _profiles(catalog)
+        if all(_text_key(profile.get(key), key) == value for key, value in text_filters.items())
+        and all(_matches_bounds(profile, key, limits) for key, limits in bounds.items())
+    ]
+
+
+def _profiles(catalog: Mapping[str, object]) -> list[dict[str, object]]:
+    profiles = catalog.get("profiles")
+    if not isinstance(profiles, list) or not all(isinstance(item, dict) for item in profiles):
+        raise ValueError("catalog must contain a 'profiles' list of records")
+    return profiles
+
+
+def _text_key(value: object, key: str) -> str | None:
+    if not isinstance(value, str):
+        return None
+    label = value.strip().casefold()
+    return _SUBSTRATE_ALIASES.get(label, label) if key == "SUBSTRATE" else label
+
+
+def _validate_bounds(key: str, bounds: _Bounds) -> _Bounds:
+    if not isinstance(bounds, tuple) or len(bounds) != 2:
+        raise ValueError(f"{key} requires a (minimum, maximum) tuple")
+    lower, upper = bounds
+    for bound in bounds:
+        if bound is None:
+            continue
+        if isinstance(bound, bool) or not isinstance(bound, Real) or not isfinite(bound):
+            raise ValueError(f"{key} bounds must be finite numbers or None")
+        if key not in ("RM", "RS") and bound < 0:
+            raise ValueError(f"{key} bounds must be nonnegative")
+    if lower is not None and upper is not None and lower > upper:
+        raise ValueError(f"{key} minimum must be less than or equal to its maximum")
+    return bounds
+
+
+def _matches_bounds(profile: Mapping[str, object], key: str, bounds: _Bounds) -> bool:
+    if key == "HEIGHT_RMS":
+        height = profile.get("HEIGHT")
+        value = height.get("RMS") if isinstance(height, Mapping) else None
+    else:
+        value = profile.get(key)
+    if isinstance(value, bool) or not isinstance(value, Real) or not isfinite(value):
+        return False
+    if key in ("RM", "RS") and value == _FLAT_RADIUS:
+        return False
+    lower, upper = bounds
+    return (lower is None or value >= lower) and (upper is None or value <= upper)
 
 
 def _focus_direction(rm: float | None, rs: float | None) -> str | None:
