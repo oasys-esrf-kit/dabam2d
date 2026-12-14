@@ -4,12 +4,15 @@
 """Read and write two-dimensional metrology height profiles."""
 
 from collections.abc import Mapping
+from dataclasses import fields
 from pathlib import Path
 from struct import Struct, unpack_from
 from tempfile import NamedTemporaryFile
 
 import h5py
 import numpy as np
+
+from .metadata import DabamMetadata
 
 __all__ = ["read_height_profile", "write_height_profile"]
 
@@ -54,7 +57,7 @@ def read_height_profile(
     axes_scale: float = 1.0,
     height_scale: float = 1.0,
     center: bool = True,
-) -> dict[str, np.ndarray | None]:
+) -> dict[str, np.ndarray | DabamMetadata | None]:
     """Load a height map with one-dimensional x and y and z indexed as z[y, x].
 
     Supports DABAM2D HDF5, Zygo MetroPro DAT, Zygo Mx DATX, Zygo XYZ
@@ -66,7 +69,8 @@ def read_height_profile(
     order. The scales must be finite, and axes_scale must be nonzero.
     By default the mean coordinate is subtracted from each axis. Set
     center=False to retain the coordinate origin stored in the file.
-    The returned `meta` entry is initialized to None.
+    The returned `meta` entry is initialized to None. The `dabam` entry
+    contains the embedded contributor metadata, or None if absent.
 
     Raises OSError for file access failures and ValueError for invalid or
     unsupported profile data.
@@ -79,6 +83,7 @@ def read_height_profile(
     with path.open("rb") as stream:
         prefix = stream.read(64)
 
+    dabam = None
     try:
         if prefix[:4] in _METROPRO_HEADERS:
             x, y, z = _read_metropro(path)
@@ -92,6 +97,11 @@ def read_height_profile(
             with h5py.File(path, "r") as file:
                 if "surface_file" in file:
                     x, y, z = (file[f"surface_file/{key}"][()] for key in "XYZ")
+                    if "metadata" in file:
+                        metadata = file["metadata"]
+                        if not isinstance(metadata, h5py.Group):
+                            raise ValueError("/metadata must be an HDF5 group")
+                        dabam = _read_dabam_metadata(metadata)
                 elif "Data/Surface" in file:
                     x, y, z = _read_datx(file)
                 else:
@@ -115,11 +125,15 @@ def read_height_profile(
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError(f"{path}: {error}") from error
 
-    return {"x": x, "y": y, "z": z, "meta": None}
+    return {"x": x, "y": y, "z": z, "meta": None, "dabam": dabam}
 
 
 def write_height_profile(
-    path: str | Path, surface: Mapping[str, np.ndarray], *, overwrite: bool = False
+    path: str | Path,
+    surface: Mapping[str, np.ndarray],
+    *,
+    dabam: DabamMetadata | None = None,
+    overwrite: bool = False,
 ) -> None:
     """Save a DABAM2D height map as float64 datasets under /surface_file.
 
@@ -127,8 +141,13 @@ def write_height_profile(
     height array z in metres with shape (len(y), len(x)). Descending axes
     are reordered with their corresponding samples. NaN heights are
     preserved. Z uses lossless gzip compression with byte shuffling.
+    Optional contributor metadata is stored as scalar datasets under /metadata.
+    Fields with value None are omitted.
     Existing files raise FileExistsError unless overwrite is true.
     """
+    if dabam is not None and not isinstance(dabam, DabamMetadata):
+        raise TypeError("dabam must be a DabamMetadata record or None")
+
     path = Path(path)
     try:
         x, y, z = (_real_array(surface[key]) for key in ("x", "y", "z"))
@@ -150,12 +169,28 @@ def write_height_profile(
             group.create_dataset("X", data=x)
             group.create_dataset("Y", data=y)
             group.create_dataset("Z", data=z, compression="gzip", shuffle=True)
+            if dabam is not None:
+                metadata = file.create_group("metadata")
+                for field in fields(dabam):
+                    value = getattr(dabam, field.name)
+                    if value is not None:
+                        metadata.create_dataset(field.name, data=value)
         if overwrite:
             pending.replace(path)
         else:
             path.hardlink_to(pending)
     finally:
         pending.unlink(missing_ok=True)
+
+
+def _read_dabam_metadata(group: h5py.Group) -> DabamMetadata:
+    values = {}
+    for name, dataset in group.items():
+        if not isinstance(dataset, h5py.Dataset) or dataset.shape != ():
+            raise ValueError(f"{group.name}/{name} must be a scalar dataset")
+        value = dataset[()]
+        values[name] = value.decode("utf-8") if isinstance(value, bytes) else value
+    return DabamMetadata(**values)
 
 
 def _order_surface(x, y, z):
