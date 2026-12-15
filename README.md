@@ -41,15 +41,14 @@ The optional `/metadata` group stores contributor fields as scalar datasets that
 
 For analysis, the library includes surface gradients and slicing, spatial filtering and profile blending, polynomial fitting, power spectral density calculations, and plotting.
 
-## Build and search a local catalog
+## Build and search a catalog
 
 Store the profile HDF5 files together in a folder. The catalog builder produces a single `dabam2d-summary.json` containing relative profile paths, searchable contributor fields, and values calculated from each map. These include the X/Y spans, focus direction where known, and PV, RMS about the mean, and P99 minus P1 for the heights and gradients.
 
 ```python
 from pathlib import Path
 
-from dabam2d.catalog import build_catalog, filter_catalog, load_catalog
-from dabam2d.io import read_height_profile
+from dabam2d.catalog import build_catalog, filter_catalog, load_catalog, load_profile
 
 folder = Path("catalog")
 counts = build_catalog(folder)
@@ -58,8 +57,23 @@ matches = filter_catalog(catalog, optic="mirror", width=(0.05, None))
 
 for entry in matches:
     print(entry["path"], entry["WIDTH"], entry["HEIGHT"])
-    profile = read_height_profile(folder / entry["path"], center=False)
+    profile = load_profile(folder, entry)
 ```
+
+For an existing catalog, pass the same folder, JSON path or HTTPS summary URL to both loaders. For example, to read a public mirror and explicitly save a local copy with its contributor metadata:
+
+```python
+from dabam2d.catalog import filter_catalog, load_catalog, load_profile
+from dabam2d.io import write_height_profile
+
+source = "https://huggingface.co/datasets/oasys-esrf-kit/dabam2d/resolve/main/catalog/dabam2d-summary.json"
+catalog = load_catalog(source)
+entry = filter_catalog(catalog, optic="mirror")[0]
+profile = load_profile(source, entry)
+write_height_profile("mirror.h5", profile, dabam=profile["dabam"])
+```
+
+Both downloads stay in memory. `load_profile()` expects a DABAM2D file beside the summary with embedded contributor metadata and preserves the stored coordinate origin.
 
 Filtering reads the loaded summary. The profile files are opened only when selected by the caller. Filters cover optic, nominal shape, substrate, `RM`, `RS`, width, length, and height RMS. Numeric ranges are inclusive, use metres, and accept `None` for an open bound. The builder reports unsupported files and surface maps without contributor metadata in the scan statistics. Invalid profile metadata stops the rebuild and preserves the previous summary.
 
