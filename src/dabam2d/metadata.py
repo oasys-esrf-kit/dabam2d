@@ -9,10 +9,10 @@ from math import isfinite
 from numbers import Real
 import re
 
-__all__ = ["DabamMetadata"]
+__all__ = ["DabamMetadata", "OPTICS", "SURFACE_SHAPES"]
 
-_OPTICS = ("mirror", "lens", "CRL", "grating", "free-form")
-_SHAPES = (
+OPTICS = ("mirror", "lens", "CRL", "grating", "free-form")
+SURFACE_SHAPES = (
     "plane", "sphere", "ellipsoid", "hyperboloid", "paraboloid", "toroid",
     "conic", "free-form", "unknown",
 )
@@ -46,10 +46,10 @@ class DabamMetadata:
     USER_ADDED_BY: str | None = None
 
     def __post_init__(self):
-        if self.OPTIC not in _OPTICS:
-            raise ValueError(f"OPTIC must be one of {', '.join(_OPTICS)}")
-        if self.SURFACE_SHAPE not in _SHAPES:
-            raise ValueError(f"SURFACE_SHAPE must be one of {', '.join(_SHAPES)}")
+        if self.OPTIC not in OPTICS:
+            raise ValueError(f"OPTIC must be one of {', '.join(OPTICS)}")
+        if self.SURFACE_SHAPE not in SURFACE_SHAPES:
+            raise ValueError(f"SURFACE_SHAPE must be one of {', '.join(SURFACE_SHAPES)}")
 
         for name in ("RM", "RS", "THICK"):
             value = getattr(self, name)

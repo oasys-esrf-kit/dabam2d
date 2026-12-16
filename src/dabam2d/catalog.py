@@ -7,19 +7,22 @@ import json
 from collections.abc import Mapping
 from dataclasses import asdict
 from datetime import datetime, timezone
+from io import BytesIO
 from math import isfinite
 from numbers import Real
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from urllib.parse import quote, urljoin
 from urllib.request import urlopen
 
 import h5py
 import numpy as np
 
 from .io import read_height_profile
+from .metadata import DabamMetadata
 from .processing import surface_gradients
 
-__all__ = ["build_catalog", "load_catalog", "filter_catalog"]
+__all__ = ["build_catalog", "load_catalog", "filter_catalog", "load_profile"]
 
 _SUMMARY_NAME = "dabam2d-summary.json"
 _FLAT_RADIUS = 1e6
@@ -123,6 +126,38 @@ def load_catalog(source: str | Path) -> dict[str, object]:
     except ValueError as error:
         raise ValueError(f"{source}: {error}") from error
     return catalog
+
+
+def load_profile(
+    source: str | Path, entry: Mapping[str, object]
+) -> dict[str, np.ndarray | DabamMetadata | None]:
+    """Read one DABAM2D entry relative to the source passed to load_catalog.
+
+    The profile must sit beside the summary and contain contributor metadata.
+    Preserve the stored coordinate origin. HTTPS downloads stay in memory.
+    """
+    name = entry.get("path")
+    if (not isinstance(name, str) or not name or name.startswith(".")
+            or any(char in name for char in "/\\:\x00")):
+        raise ValueError("entry path must be a filename beside the catalog summary")
+
+    if isinstance(source, str) and source.startswith("https://"):
+        url = urljoin(source, quote(name, safe=""))
+        with urlopen(url, timeout=30) as response:
+            buffer = BytesIO(response.read())
+        with buffer:
+            profile = read_height_profile(buffer, center=False)
+    else:
+        path = Path(source)
+        folder = path if path.is_dir() else path.parent
+        path = folder / name
+        if path.resolve().parent != folder.resolve():
+            raise ValueError("profile must reside inside the catalog folder")
+        profile = read_height_profile(path, center=False)
+
+    if profile["dabam"] is None:
+        raise ValueError(f"{name}: missing DABAM2D contributor metadata")
+    return profile
 
 
 def filter_catalog(

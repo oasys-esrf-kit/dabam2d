@@ -5,6 +5,7 @@
 
 from collections.abc import Mapping
 from dataclasses import fields
+from io import BytesIO
 from pathlib import Path
 from struct import Struct, unpack_from
 from tempfile import NamedTemporaryFile
@@ -52,7 +53,7 @@ _OPDX_SCALARS = {
 
 
 def read_height_profile(
-    path: str | Path,
+    path: str | Path | BytesIO,
     *,
     axes_scale: float = 1.0,
     height_scale: float = 1.0,
@@ -60,7 +61,8 @@ def read_height_profile(
 ) -> dict[str, np.ndarray | DabamMetadata | None]:
     """Load a height map with one-dimensional x and y and z indexed as z[y, x].
 
-    Supports DABAM2D HDF5, Zygo MetroPro DAT, Zygo Mx DATX, Zygo XYZ
+    A BytesIO buffer is accepted for DABAM2D HDF5 only and remains open.
+    File paths support DABAM2D HDF5, Zygo MetroPro DAT, Zygo Mx DATX, Zygo XYZ
     Format 1, Wyko OPD, Bruker OPDx, SRW tabulated 2D surfaces, and
     comma-separated x,y,z triplets.
     Headerless triplets use the supplied scales to convert to metres. For
@@ -75,13 +77,16 @@ def read_height_profile(
     Raises OSError for file access failures and ValueError for invalid or
     unsupported profile data.
     """
-    path = Path(path)
     axes_scale, height_scale = float(axes_scale), float(height_scale)
     if not np.isfinite([axes_scale, height_scale]).all() or axes_scale == 0:
         raise ValueError("Scales must be finite and axes_scale must be nonzero")
 
-    with path.open("rb") as stream:
-        prefix = stream.read(64)
+    if isinstance(path, BytesIO):
+        prefix = b""
+    else:
+        path = Path(path)
+        with path.open("rb") as stream:
+            prefix = stream.read(64)
 
     dabam = None
     try:
@@ -93,7 +98,7 @@ def read_height_profile(
             x, y, z = _read_opd(path)
         elif prefix.startswith(b"VCA DATA\x01\x00\x00\x55"):
             x, y, z = _read_opdx(path)
-        elif h5py.is_hdf5(path):
+        elif isinstance(path, BytesIO) or h5py.is_hdf5(path):
             with h5py.File(path, "r") as file:
                 if "surface_file" in file:
                     x, y, z = (file[f"surface_file/{key}"][()] for key in "XYZ")
@@ -102,7 +107,7 @@ def read_height_profile(
                         if not isinstance(metadata, h5py.Group):
                             raise ValueError("/metadata must be an HDF5 group")
                         dabam = _read_dabam_metadata(metadata)
-                elif "Data/Surface" in file:
+                elif not isinstance(path, BytesIO) and "Data/Surface" in file:
                     x, y, z = _read_datx(file)
                 else:
                     raise ValueError("unrecognized HDF5 height map")

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dabam2d"
-version = "2026.12.11"
-description = "Read, analyse, and catalogue two-dimensional X-ray optics metrology profiles"
+version = "2026.12.16"
+description = "Read, analyse, generate and catalogue two-dimensional metrology profiles for X-ray optics"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "CECILL-2.1"
@@ -30,7 +30,7 @@ dependencies = [
 [project.urls]
 Repository = "https://github.com/oasys-esrf-kit/dabam2d"
 Issues = "https://github.com/oasys-esrf-kit/dabam2d/issues"
-"Dataset (planned)" = "https://huggingface.co/datasets/oasys-esrf-kit/dabam2d"
+Dataset = "https://huggingface.co/datasets/oasys-esrf-kit/dabam2d"
 
 [tool.setuptools.packages.find]
 where = ["src"]
