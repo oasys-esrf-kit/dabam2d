@@ -174,7 +174,7 @@ def write_height_profile(
             group.create_dataset("X", data=x)
             group.create_dataset("Y", data=y)
             group.create_dataset("Z", data=z, compression="gzip", shuffle=True)
-            if dabam is not None:
+            if dabam is not None and not dabam.is_empty():
                 metadata = file.create_group("metadata")
                 for field in fields(dabam):
                     value = getattr(dabam, field.name)
@@ -188,14 +188,15 @@ def write_height_profile(
         pending.unlink(missing_ok=True)
 
 
-def _read_dabam_metadata(group: h5py.Group) -> DabamMetadata:
-    values = {}
+def _read_dabam_metadata(group: h5py.Group) -> DabamMetadata | None:
+    values = {"OPTIC": None, "SURFACE_SHAPE": None}
     for name, dataset in group.items():
         if not isinstance(dataset, h5py.Dataset) or dataset.shape != ():
             raise ValueError(f"{group.name}/{name} must be a scalar dataset")
         value = dataset[()]
         values[name] = value.decode("utf-8") if isinstance(value, bytes) else value
-    return DabamMetadata(**values)
+    record = DabamMetadata(**values)
+    return None if record.is_empty() else record
 
 
 def _order_surface(x, y, z):

@@ -3,15 +3,16 @@
 
 """Contributor metadata for DABAM2D profiles."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import date
 from math import isfinite
 from numbers import Real
 import re
 
-__all__ = ["DabamMetadata", "OPTICS", "SURFACE_SHAPES"]
+__all__ = ["DabamMetadata", "OPTICS", "SURFACE_SHAPES", "DATA_ORIGINS"]
 
-OPTICS = ("mirror", "lens", "CRL", "grating", "free-form")
+OPTICS = ("mirror", "lens", "CRL", "grating", "free-form", "unknown")
+DATA_ORIGINS = ("experimental", "synthetic", "hybrid")
 SURFACE_SHAPES = (
     "plane", "sphere", "ellipsoid", "hyperboloid", "paraboloid", "toroid",
     "conic", "free-form", "unknown",
@@ -27,11 +28,12 @@ class DabamMetadata:
     (vertical and horizontal in the bounce-up reference geometry). THICK
     is the substrate thickness for mirrors or web thickness for lenses,
     in metres. Dates retain the supplied precision: YYYY, YYYY-MM, or
-    YYYY-MM-DD. Use None for unavailable optional values.
+    YYYY-MM-DD. Use None for unavailable values. DATA_ORIGIN distinguishes
+    experimental, synthetic and hybrid maps independently of the optic shape.
     """
 
-    OPTIC: str
-    SURFACE_SHAPE: str = "unknown"
+    OPTIC: str | None = "unknown"
+    SURFACE_SHAPE: str | None = "unknown"
     FABRICATION_DATE: str | None = None
     RM: float | None = None
     RS: float | None = None
@@ -44,12 +46,14 @@ class DabamMetadata:
     SCAN_DATE: str | None = None
     USER_REFERENCE: str | None = None
     USER_ADDED_BY: str | None = None
+    DATA_ORIGIN: str | None = None
 
     def __post_init__(self):
-        if self.OPTIC not in OPTICS:
-            raise ValueError(f"OPTIC must be one of {', '.join(OPTICS)}")
-        if self.SURFACE_SHAPE not in SURFACE_SHAPES:
-            raise ValueError(f"SURFACE_SHAPE must be one of {', '.join(SURFACE_SHAPES)}")
+        for name, choices in (("OPTIC", OPTICS), ("SURFACE_SHAPE", SURFACE_SHAPES),
+                              ("DATA_ORIGIN", DATA_ORIGINS)):
+            value = getattr(self, name)
+            if value is not None and value not in choices:
+                raise ValueError(f"{name} must be one of {', '.join(choices)}")
 
         for name in ("RM", "RS", "THICK"):
             value = getattr(self, name)
@@ -71,6 +75,16 @@ class DabamMetadata:
             value = getattr(self, name)
             if value is not None and (not isinstance(value, str) or "\0" in value):
                 raise ValueError(f"{name} must be text without embedded null characters")
+
+    def is_empty(self) -> bool:
+        """Return True when only blank fields or unknown classifications remain."""
+        for field in fields(self):
+            value = getattr(self, field.name)
+            if field.name in ("OPTIC", "SURFACE_SHAPE") and value == "unknown":
+                continue
+            if value is not None and (not isinstance(value, str) or value.strip()):
+                return False
+        return True
 
 
 def _validate_date(value: str, name: str) -> None:
