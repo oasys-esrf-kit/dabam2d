@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: "If you use DABAM2D in your research, please cite this software."
+type: software
+title: "DABAM2D: Two-dimensional metrology for X-ray optics"
+authors:
+  - given-names: Rafael
+    family-names: Celestre
+    affiliation: ESRF - The European Synchrotron
+    orcid: "https://orcid.org/0000-0001-9398-4114"
+  - given-names: Manuel
+    family-names: Sanchez del Rio
+    affiliation: ESRF - The European Synchrotron
+    orcid: "https://orcid.org/0000-0003-0275-436X"
+version: "2026.12.16"
+repository-code: "https://github.com/oasys-esrf-kit/dabam2d"
+license: CECILL-2.1
+abstract: >-
+  DABAM2D is a Python library for reading, analysing, generating and
+  cataloguing two-dimensional metrology maps of X-ray optics. It supports
+  surface height and projected thickness errors, polynomial fitting,
+  spatial filtering, power spectral density analysis and OASYS-compatible
+  HDF5 files.
+keywords:
+  - X-ray optics
+  - metrology
+  - surface profiles
+  - HDF5
+  - OASYS
