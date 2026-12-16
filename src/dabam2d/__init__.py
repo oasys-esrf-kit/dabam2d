@@ -3,6 +3,6 @@
 
 """Tools for two-dimensional X-ray optics metrology."""
 
-from . import io, metadata, processing, profiles, spectral, viz
+from . import io, metadata, processing, profiles, spectral, synthetic, viz
 
-__all__ = ["io", "metadata", "processing", "profiles", "spectral", "viz"]
+__all__ = ["io", "metadata", "processing", "profiles", "spectral", "synthetic", "viz"]

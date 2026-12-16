@@ -1,0 +1,128 @@
+# SPDX-License-Identifier: CECILL-2.1
+# Copyright (c) 2026 ESRF - the European Synchrotron
+
+"""Synthetic metrology profiles."""
+
+from collections.abc import Sequence
+
+import numpy as np
+from scipy import fft
+
+from .fitting import polynomial_modes
+from .fitting.polynomial import _mode_numbers
+from .io import _real_array
+
+
+def polynomial_surface(
+    x: np.ndarray,
+    y: np.ndarray,
+    *,
+    basis: str,
+    modes: int | Sequence[int],
+    rms: float | None = None,
+    coefficients: Sequence[float] | np.ndarray | None = None,
+    radius: float | None = None,
+    seed: int | None = None,
+) -> dict[str, np.ndarray | dict[str, object]]:
+    """Generate a profile with explicit coefficients or a target RMS in metres.
+
+    Basis, modes, radius and output metadata follow polynomial_modes.
+    Random profiles use Gaussian weights with zero piston coefficient.
+    RMS is the population standard deviation over the sampled aperture.
+    """
+    if (rms is None) == (coefficients is None):
+        raise ValueError("provide exactly one of rms or coefficients")
+    if coefficients is not None:
+        return polynomial_modes(x, y, basis=basis, modes=modes, coefficients=coefficients, radius=radius)
+
+    target = _real_array(rms)
+    if target.ndim != 0 or not np.isfinite(target) or target < 0:
+        raise ValueError("rms must be a finite nonnegative scalar")
+
+    numbers = _mode_numbers(modes)
+    weights = np.random.default_rng(seed).standard_normal(len(numbers))
+    if 1 in numbers:
+        weights[numbers.index(1)] = 0.0
+    profile = polynomial_modes(x, y, basis=basis, modes=numbers, coefficients=weights, radius=radius)
+
+    # Scale both arrays together so the recorded coefficients reproduce the map.
+    heights = profile["z"]
+    valid = heights[np.isfinite(heights)]
+    if not valid.size:
+        raise ValueError("no finite heights in the aperture")
+    scale = 0.0
+    if target > 0:
+        if np.ptp(valid) == 0:
+            raise ValueError("positive rms requires a varying surface on the sampled aperture")
+        scale = float(target) / np.std(valid)
+    heights *= scale
+    profile["meta"]["coefficients"] *= scale
+    return profile
+
+
+def fractal_surface(
+    size_x: float,
+    size_y: float,
+    pixel_size: float,
+    *,
+    rms: float,
+    psd_slope: float,
+    rolloff: float = 0.0,
+    seed: int | None = None,
+) -> dict[str, np.ndarray | dict[str, object]]:
+    """Generate an isotropic power-law surface and return its centred crop.
+
+    Sizes are coordinate spans in metres, rounded to the nearest whole
+    pixel interval. Both axes use the same pitch in metres. The radial 2D
+    PSD has signed exponent psd_slope and is flat below rolloff (cycles/m).
+    Zero disables roll-off. RMS in metres applies to the final crop.
+    """
+    for name, value in (
+        ("size_x", size_x), ("size_y", size_y), ("pixel_size", pixel_size),
+        ("rms", rms), ("psd_slope", psd_slope), ("rolloff", rolloff),
+    ):
+        if _real_array(value).ndim != 0 or not np.isfinite(value):
+            raise ValueError(f"{name} must be a finite real scalar")
+    if pixel_size <= 0 or min(size_x, size_y) < pixel_size:
+        raise ValueError("pixel_size must be positive and each span must cover at least one pixel interval")
+    if rms < 0:
+        raise ValueError("rms must be nonnegative")
+    if not 0 <= rolloff < 0.5 / pixel_size:
+        raise ValueError("rolloff must be nonnegative and below the Nyquist frequency")
+
+    nx = round(float(size_x / pixel_size)) + 1
+    ny = round(float(size_y / pixel_size)) + 1
+    x = (np.arange(nx) - (nx - 1) / 2) * pixel_size
+    y = (np.arange(ny) - (ny - 1) / 2) * pixel_size
+    n = max(nx, ny)
+
+    # Real white noise supplies uniform random phases with Hermitian symmetry.
+    rng = np.random.default_rng(seed)
+    spectrum = fft.rfft2(rng.standard_normal((n, n)))
+    magnitude = np.abs(spectrum)
+    np.divide(spectrum, magnitude, out=spectrum, where=magnitude > 0)
+    del magnitude
+
+    fx = fft.rfftfreq(n, pixel_size)
+    fy = fft.fftfreq(n, pixel_size)
+    amplitude = np.hypot(fy[:, None], fx[None, :])
+    # Reference the power law to the first nonzero bin or the plateau.
+    floor = max(rolloff, fx[1])
+    np.maximum(amplitude, floor, out=amplitude)
+    amplitude /= floor if psd_slope <= 0 else amplitude.max()
+    amplitude **= psd_slope / 2
+    spectrum *= amplitude
+    spectrum[0, 0] = 0
+    del amplitude
+
+    square = fft.irfft2(spectrum, s=(n, n), overwrite_x=True)
+    i, j = (n - nx) // 2, (n - ny) // 2
+    z = square if nx == ny else square[j:j + ny, i:i + nx].copy()
+    del square, spectrum
+    z -= z.mean()
+    spread = z.std()
+    if not np.isfinite(spread) or spread == 0:
+        raise ValueError("the sampled spectrum has no finite variation in the requested crop")
+    z *= rms / spread
+    meta = {"psd_slope": psd_slope, "rolloff": rolloff, "rms": rms, "seed": seed}
+    return {"x": x, "y": y, "z": z, "meta": meta}
