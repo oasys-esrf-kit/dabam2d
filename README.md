@@ -1,7 +1,6 @@
 # DABAM2D
 
 [![PyPI](https://img.shields.io/pypi/v/dabam2d.svg)](https://pypi.org/project/dabam2d/)
-[![Python](https://img.shields.io/pypi/pyversions/dabam2d.svg)](https://pypi.org/project/dabam2d/)
 [![License: CeCILL-2.1](https://img.shields.io/badge/license-CeCILL--2.1-blue.svg)](https://opensource.org/licenses/CECILL-2.1)
 [![DOI](https://zenodo.org/badge/github/347921660.svg)](https://doi.org/10.5281/zenodo.25301495)
 
