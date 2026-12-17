@@ -17,11 +17,13 @@ class MetadataTests(unittest.TestCase):
             {
                 "OPTIC", "SURFACE_SHAPE", "FABRICATION_DATE", "RM", "RS",
                 "THICK", "SUBSTRATE", "COATING", "FACILITY", "INSTRUMENT",
-                "POLISHING", "SCAN_DATE", "USER_REFERENCE", "USER_ADDED_BY",
+                "POLISHING", "SCAN_DATE", "USER_REFERENCE", "USER_ADDED_BY", "DATA_ORIGIN",
             },
         )
-        with self.assertRaises(TypeError):
-            DabamMetadata()
+        self.assertEqual(DabamMetadata().OPTIC, "unknown")
+        self.assertTrue(DabamMetadata().is_empty())
+        with self.assertRaisesRegex(ValueError, "DATA_ORIGIN"):
+            DabamMetadata(DATA_ORIGIN="invalid")
         with self.assertRaises(TypeError):
             DabamMetadata(OPTIC="mirror", WIDTH=2.0)
         metadata = DabamMetadata(OPTIC="mirror")
@@ -75,3 +77,20 @@ class MetadataTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "profile.h5.*WIDTH"):
                 read_height_profile(path)
 
+
+    def test_nullable_fields_and_data_origins(self):
+        from dabam2d.catalog import build_catalog, load_catalog
+
+        surface = dict(x=np.arange(3.), y=np.arange(3.), z=np.zeros((3, 3)))
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "profile.h5"
+            for origin in ("synthetic", "experimental", "hybrid"):
+                record = DabamMetadata(OPTIC=None, SURFACE_SHAPE=None, DATA_ORIGIN=origin, RM=0)
+                write_height_profile(path, surface, dabam=record, overwrite=True)
+                self.assertEqual(read_height_profile(path)["dabam"], record)
+                build_catalog(directory)
+                self.assertEqual(load_catalog(directory)["profiles"][0]["DATA_ORIGIN"], origin)
+            write_height_profile(path, surface, dabam=DabamMetadata(), overwrite=True)
+            with h5py.File(path) as profile:
+                self.assertNotIn("metadata", profile)
+            self.assertIsNone(read_height_profile(path)["dabam"])

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dabam2d"
-version = "2026.12.16"
+version = "2026.12.17"
 description = "Read, analyse, generate and catalogue two-dimensional metrology profiles for X-ray optics"
 readme = "README.md"
 requires-python = ">=3.10"
