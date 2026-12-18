@@ -98,7 +98,7 @@ def flip_surface(
 
 
 def rotate_surface(
-    surface: Mapping[str, np.ndarray], angle_deg: float, *, fill_value: float = 0.0
+    surface: Mapping[str, np.ndarray], angle_deg: float, *, fill_value: float = np.nan
 ) -> dict[str, np.ndarray]:
     """Rotate a surface about the midpoint of its x and y extents.
 
@@ -107,13 +107,14 @@ def rotate_surface(
     require regular axes with at least two samples each. Their two pitches
     are retained independently on an expanded grid, with bilinear sampling
     in physical coordinates. Points outside the input grid or requiring a
-    nonfinite sample are set to fill_value, in metres.
+    nonfinite sample are set to fill_value, which defaults to NaN. Pass a
+    finite value in metres, such as 0.0, to fill those points explicitly.
     """
     angle_deg, fill_value = float(angle_deg), float(fill_value)
     if not np.isfinite(angle_deg):
         raise ValueError("angle_deg must be finite")
-    if not np.isfinite(fill_value):
-        raise ValueError("fill_value must be finite")
+    if np.isinf(fill_value):
+        raise ValueError("fill_value must be finite or NaN")
 
     x, y, z = _surface_arrays(surface)
     angle_deg %= 360.0
