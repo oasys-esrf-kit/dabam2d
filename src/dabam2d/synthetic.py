@@ -12,6 +12,8 @@ from .fitting import polynomial_modes
 from .fitting.polynomial import _mode_numbers
 from .io import _real_array
 
+__all__ = ["fractal_surface", "polynomial_surface"]
+
 
 def polynomial_surface(
     x: np.ndarray,

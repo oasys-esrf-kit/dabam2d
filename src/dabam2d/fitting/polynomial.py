@@ -34,8 +34,8 @@ def noll_to_zern(j):
     @return (n, m) tuple of Zernike indices
     @see <https://oeis.org/A176988>.
     """
-    if (j == 0):
-        raise ValueError("Noll indices start at 1, 0 is invalid.")
+    if j < 1:
+        raise ValueError("Noll indices start at 1.")
 
     n = 0
     j1 = j-1

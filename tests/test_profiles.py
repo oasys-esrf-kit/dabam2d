@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from dabam2d.profiles import sum_profiles
+from dabam2d.processing import sum_profiles
 
 
 class SumProfilesTests(unittest.TestCase):

@@ -3,7 +3,6 @@ import unittest
 import numpy as np
 
 from dabam2d.fitting import radial_mean
-from dabam2d.fitting.profiles import radial_mean_interpolated
 
 
 class RadialMeanTests(unittest.TestCase):
@@ -54,8 +53,3 @@ class RadialMeanTests(unittest.TestCase):
         irregular_x[1] += 0.03
         with self.assertRaisesRegex(ValueError, "regularly spaced"):
             radial_mean({**surface, "x": irregular_x})
-
-    def test_legacy_pixel_api(self):
-        mean, radius = radial_mean_interpolated(np.ones((5, 7)))
-        np.testing.assert_allclose(mean, 1)
-        np.testing.assert_array_equal(radius, [0, 1, 2])
