@@ -8,12 +8,12 @@ from dataclasses import fields
 from io import BytesIO
 from pathlib import Path
 from struct import Struct, unpack_from
-from tempfile import NamedTemporaryFile
+from tempfile import TemporaryDirectory
 
 import h5py
 import numpy as np
 
-from .metadata import DabamMetadata
+from dabam2d.metadata import DabamMetadata
 
 __all__ = ["read_height_profile", "write_height_profile"]
 
@@ -72,7 +72,8 @@ def read_height_profile(
     By default the mean coordinate is subtracted from each axis. Set
     center=False to retain the coordinate origin stored in the file.
     The returned `meta` entry is initialized to None. The `dabam` entry
-    contains the embedded contributor metadata, or None if absent.
+    contains recognized contributor metadata, or None if none is present.
+    Unknown HDF5 metadata fields are skipped.
 
     Raises OSError for file access failures and ValueError for invalid or
     unsupported profile data.
@@ -101,7 +102,15 @@ def read_height_profile(
         elif isinstance(path, BytesIO) or h5py.is_hdf5(path):
             with h5py.File(path, "r") as file:
                 if "surface_file" in file:
-                    x, y, z = (file[f"surface_file/{key}"][()] for key in "XYZ")
+                    arrays = []
+                    for key in "XYZ":
+                        name = f"/surface_file/{key}"
+                        try:
+                            dataset = file[name]
+                        except KeyError as error:
+                            raise ValueError(f"missing HDF5 dataset {name}") from error
+                        arrays.append(dataset[()])
+                    x, y, z = arrays
                     if "metadata" in file:
                         metadata = file["metadata"]
                         if not isinstance(metadata, h5py.Group):
@@ -128,7 +137,8 @@ def read_height_profile(
         if np.isinf(z).any():
             raise ValueError("scaled height exceeds the floating-point range")
     except (KeyError, TypeError, ValueError) as error:
-        raise ValueError(f"{path}: {error}") from error
+        source = "in-memory HDF5" if isinstance(path, BytesIO) else path
+        raise ValueError(f"{source}: {error}") from error
 
     return {"x": x, "y": y, "z": z, "meta": None, "dabam": dabam}
 
@@ -138,7 +148,7 @@ def write_height_profile(
     surface: Mapping[str, np.ndarray],
     *,
     dabam: DabamMetadata | None = None,
-    overwrite: bool = False,
+    overwrite: bool = True,
 ) -> None:
     """Save a DABAM2D height map as float64 datasets under /surface_file.
 
@@ -148,7 +158,8 @@ def write_height_profile(
     preserved. Z uses lossless gzip compression with byte shuffling.
     Optional contributor metadata is stored as scalar datasets under /metadata.
     Fields with value None are omitted.
-    Existing files raise FileExistsError unless overwrite is true.
+    Existing files are replaced by default. Pass overwrite=False to raise
+    FileExistsError instead. The finished file's permissions follow the umask.
     """
     if dabam is not None and not isinstance(dabam, DabamMetadata):
         raise TypeError("dabam must be a DabamMetadata record or None")
@@ -166,10 +177,11 @@ def write_height_profile(
     # destination exclusively, including when two writers race for that name.
     if not overwrite and (path.exists() or path.is_symlink()):
         raise FileExistsError(f"File already exists: {path}")
-    with NamedTemporaryFile(dir=path.parent, suffix=".h5", delete=False) as temporary:
-        pending = Path(temporary.name)
-    try:
-        with h5py.File(pending, "w") as file:
+    
+    # Keep the incomplete file private while HDF5 creates it with the umask.
+    with TemporaryDirectory(dir=path.parent, prefix=".dabam2d-") as directory:
+        pending = Path(directory) / "profile.h5"
+        with h5py.File(pending, "x") as file:
             group = file.create_group("surface_file")
             group.create_dataset("X", data=x)
             group.create_dataset("Y", data=y)
@@ -184,13 +196,15 @@ def write_height_profile(
             pending.replace(path)
         else:
             path.hardlink_to(pending)
-    finally:
-        pending.unlink(missing_ok=True)
 
 
 def _read_dabam_metadata(group: h5py.Group) -> DabamMetadata | None:
+    field_names = {field.name for field in fields(DabamMetadata)}
     values = {"OPTIC": None, "SURFACE_SHAPE": None}
-    for name, dataset in group.items():
+    for name in group:
+        if name not in field_names:
+            continue
+        dataset = group.get(name)
         if not isinstance(dataset, h5py.Dataset) or dataset.shape != ():
             raise ValueError(f"{group.name}/{name} must be a scalar dataset")
         value = dataset[()]
@@ -369,6 +383,8 @@ def _datx_resolution(file, surface):
                     key = f"{context}.Lateral Resolution"
                     if f"{key}:Value" in attrs and f"{key}:Unit" in attrs:
                         unit = _unit(_attribute(attrs, f"{key}:Unit"))
+                        if unit not in _LENGTH_UNITS:
+                            raise ValueError(f"unsupported Zygo DATX lateral resolution unit {unit!r}")
                         return _attribute(attrs, f"{key}:Value") * _LENGTH_UNITS[unit]
     raise ValueError("missing Zygo DATX lateral resolution")
 
@@ -416,6 +432,8 @@ def _read_datx(file):
             * _attribute(attrs, "Interferometric Scale Factor")
         )
     else:
+        if unit not in _LENGTH_UNITS:
+            raise ValueError(f"unsupported Zygo DATX height unit {unit!r}")
         factor = _LENGTH_UNITS[unit]
     return axes[0], axes[1], z * factor
 

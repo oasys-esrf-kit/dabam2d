@@ -3,6 +3,7 @@ import unittest
 import numpy as np
 
 from dabam2d.fitting import fit_polynomial, polynomial_modes
+from dabam2d.fitting.polynomial import noll_to_zern
 
 
 class LegendreFitTests(unittest.TestCase):
@@ -114,6 +115,11 @@ class ChebyshevFitTests(unittest.TestCase):
 
 
 class CircularZernikeFitTests(unittest.TestCase):
+    def test_noll_indices_start_at_one(self):
+        for mode in (-1, 0):
+            with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "Noll indices start at 1"):
+                noll_to_zern(mode)
+
     def setUp(self):
         self.x = np.linspace(10, 14, 41)
         self.y = np.linspace(6, 4, 33)

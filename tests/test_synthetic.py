@@ -80,19 +80,29 @@ class FractalSurfaceTests(unittest.TestCase):
         slope = np.polyfit(np.log(radial["frequency"][band]), np.log(radial["psd"][band]), 1)[0]
         self.assertAlmostEqual(slope, -2.5, delta=0.01)
 
-    def test_rectangles_are_normalised_central_crops(self):
-        options = dict(pixel_size=1e-6, rms=2e-9, psd_slope=-3, seed=123)
-        square = fractal_surface(50e-6, 50e-6, **options)["z"]
-        for nx, ny in [(51, 24), (24, 51)]:
-            profile = fractal_surface((nx - 1) * 1e-6, (ny - 1) * 1e-6, **options)
-            for axis, count in [(profile["x"], nx), (profile["y"], ny)]:
-                self.assertEqual(len(axis), count)
-                self.assertEqual(axis[0], -axis[-1])
-                np.testing.assert_allclose(np.diff(axis), 1e-6)
-            i, j = (51 - nx) // 2, (51 - ny) // 2
-            crop = square[j:j + ny, i:i + nx]
-            expected = (crop - crop.mean()) * 2e-9 / crop.std()
-            np.testing.assert_allclose(profile["z"], expected, atol=1e-22)
+    def test_rectangular_power_law_and_rms(self):
+        pitch, rms = 1e-6, 2e-9
+        for nx, ny, rolloff in [(51, 24, 0), (24, 51, 9e4), (51, 2, 0)]:
+            with self.subTest(nx=nx, ny=ny, rolloff=rolloff):
+                profile = fractal_surface(
+                    (nx - 1) * pitch, (ny - 1) * pitch, pitch,
+                    rms=rms, psd_slope=-3, rolloff=rolloff, seed=123,
+                )
+                self.assertEqual(profile["z"].shape, (ny, nx))
+                for axis, count in [(profile["x"], nx), (profile["y"], ny)]:
+                    self.assertEqual(len(axis), count)
+                    self.assertEqual(axis[0], -axis[-1])
+                    np.testing.assert_allclose(np.diff(axis), pitch)
+
+                spectrum = psd_2d(profile)
+                fx, fy = spectrum["frequency_x"], spectrum["frequency_y"]
+                radius = np.hypot(fy[:, None], fx[None, :])
+                nonzero = radius > 0
+                expected = np.maximum(radius[nonzero], rolloff) ** -3
+                power = spectrum["psd"][nonzero]
+                np.testing.assert_allclose(power / power.max(), expected / expected.max(), rtol=1e-11)
+                bin_area = (fx[1] - fx[0]) * (fy[1] - fy[0])
+                np.testing.assert_allclose(power.sum() * bin_area, rms**2, rtol=1e-12, atol=0)
 
     def test_zero_and_invalid_inputs(self):
         options = dict(size_x=3, size_y=4, pixel_size=1, rms=0, psd_slope=-3)

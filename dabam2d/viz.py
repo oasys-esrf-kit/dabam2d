@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
-from .io import _order_surface, _real_array
+from dabam2d.io import _order_surface, _real_array
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -410,7 +410,7 @@ def plot_polynomial_coefficients(
     """
     from matplotlib import pyplot as plt
 
-    from .fitting.polynomial import _cartesian_degrees, noll_to_zern
+    from dabam2d.fitting.polynomial import _cartesian_degrees, noll_to_zern
 
     _, (factor, unit) = _display_units("m", height_unit)
     meta = fitted.get("meta")

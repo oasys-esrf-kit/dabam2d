@@ -11,16 +11,16 @@ from io import BytesIO
 from math import isfinite
 from numbers import Real
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import TemporaryDirectory
 from urllib.parse import quote, urljoin
 from urllib.request import urlopen
 
 import h5py
 import numpy as np
 
-from .io import read_height_profile
-from .metadata import DabamMetadata
-from .processing import surface_gradients
+from dabam2d.io import read_height_profile
+from dabam2d.metadata import DabamMetadata
+from dabam2d.processing import surface_gradients
 
 __all__ = ["build_catalog", "load_catalog", "filter_catalog", "load_profile"]
 
@@ -94,13 +94,10 @@ def build_catalog(folder: str | Path) -> dict[str, str | int | list[str]]:
         {"profiles": profiles, "statistics": statistics},
         indent=2, ensure_ascii=False, allow_nan=False,
     )
-    with NamedTemporaryFile(dir=folder, prefix=".dabam2d-", delete=False) as temporary:
-        pending = Path(temporary.name)
-    try:
+    with TemporaryDirectory(dir=folder, prefix=".dabam2d-") as directory:
+        pending = Path(directory) / _SUMMARY_NAME
         pending.write_text(summary + "\n", encoding="utf-8")
         pending.replace(folder / _SUMMARY_NAME)
-    finally:
-        pending.unlink(missing_ok=True)
     return statistics
 
 

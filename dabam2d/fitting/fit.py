@@ -7,8 +7,8 @@ from collections.abc import Mapping, Sequence
 
 import numpy as np
 
-from ..io import _real_array
-from .polynomial import _evaluate_modes
+from dabam2d.io import _real_array
+from dabam2d.fitting.polynomial import _evaluate_modes
 
 
 def fit_polynomial(
