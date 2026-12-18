@@ -45,6 +45,8 @@ write_height_profile("catalog/mirror.h5", surface, dabam=metadata)
 
 Create the output folder before writing. The writer also accepts maps without contributor metadata by omitting the `dabam` argument.
 
+Writing a profile replaces any existing file at that path by default. Pass `overwrite=False` to protect an existing file. Published profiles and catalog summaries use the process umask to set file permissions.
+
 Each profile file stores `X`, `Y`, and `Z` in metres under `/surface_file`. The array follows the OASYS convention `Z[j, i]` at `(X[i], Y[j])`, and missing samples are represented by NaN. By default, the reader centres the coordinate axes. Pass `center=False` to preserve the stored origin.
 
 The optional `/metadata` group stores contributor fields as scalar datasets that can be inspected in an HDF5 viewer. The reader returns those fields as a `DabamMetadata` record under the `dabam` key, or `None` if the group is absent. `RM` and `RS` are the nominal meridional and sagittal radii in metres. In the DABAM2D bounce-up reference geometry, `RM` is vertical and `RS` is horizontal.

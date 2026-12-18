@@ -8,7 +8,7 @@ from dataclasses import fields
 from io import BytesIO
 from pathlib import Path
 from struct import Struct, unpack_from
-from tempfile import NamedTemporaryFile
+from tempfile import TemporaryDirectory
 
 import h5py
 import numpy as np
@@ -138,7 +138,7 @@ def write_height_profile(
     surface: Mapping[str, np.ndarray],
     *,
     dabam: DabamMetadata | None = None,
-    overwrite: bool = False,
+    overwrite: bool = True,
 ) -> None:
     """Save a DABAM2D height map as float64 datasets under /surface_file.
 
@@ -148,7 +148,8 @@ def write_height_profile(
     preserved. Z uses lossless gzip compression with byte shuffling.
     Optional contributor metadata is stored as scalar datasets under /metadata.
     Fields with value None are omitted.
-    Existing files raise FileExistsError unless overwrite is true.
+    Existing files are replaced by default. Pass overwrite=False to raise
+    FileExistsError instead. The finished file's permissions follow the umask.
     """
     if dabam is not None and not isinstance(dabam, DabamMetadata):
         raise TypeError("dabam must be a DabamMetadata record or None")
@@ -166,10 +167,11 @@ def write_height_profile(
     # destination exclusively, including when two writers race for that name.
     if not overwrite and (path.exists() or path.is_symlink()):
         raise FileExistsError(f"File already exists: {path}")
-    with NamedTemporaryFile(dir=path.parent, suffix=".h5", delete=False) as temporary:
-        pending = Path(temporary.name)
-    try:
-        with h5py.File(pending, "w") as file:
+    
+    # Keep the incomplete file private while HDF5 creates it with the umask.
+    with TemporaryDirectory(dir=path.parent, prefix=".dabam2d-") as directory:
+        pending = Path(directory) / "profile.h5"
+        with h5py.File(pending, "x") as file:
             group = file.create_group("surface_file")
             group.create_dataset("X", data=x)
             group.create_dataset("Y", data=y)
@@ -184,8 +186,6 @@ def write_height_profile(
             pending.replace(path)
         else:
             path.hardlink_to(pending)
-    finally:
-        pending.unlink(missing_ok=True)
 
 
 def _read_dabam_metadata(group: h5py.Group) -> DabamMetadata | None:
