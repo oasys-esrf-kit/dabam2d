@@ -191,7 +191,6 @@ def write_height_profile(
 
 def _read_dabam_metadata(group: h5py.Group) -> DabamMetadata | None:
     field_names = {field.name for field in fields(DabamMetadata)}
-    print(field_names)
     values = {"OPTIC": None, "SURFACE_SHAPE": None}
     for name in group:
         if name not in field_names:
