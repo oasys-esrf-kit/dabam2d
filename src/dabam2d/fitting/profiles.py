@@ -15,6 +15,7 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.linalg import lsmr
 
 from ..io import _order_surface, _real_array
+from ..processing import _regular_pitch
 
 
 def radial_mean(
@@ -52,14 +53,7 @@ def radial_mean(
     """
     input_x, input_y, z = (_real_array(surface[key]) for key in ("x", "y", "z"))
     x, y, z = _order_surface(input_x, input_y, z)
-    pitches = []
-    for name, axis in (("x", x), ("y", y)):
-        if axis.size < 2:
-            raise ValueError(f"{name} must have at least two samples")
-        pitch = (axis[-1] - axis[0]) / (axis.size - 1)
-        if not np.allclose(np.diff(axis), pitch, rtol=1e-4, atol=0):
-            raise ValueError(f"{name} must be regularly spaced")
-        pitches.append(pitch)
+    dx, dy = _regular_pitch(x, "x"), _regular_pitch(y, "y")
 
     half_x = (x[-1] - x[0]) / 2
     half_y = (y[-1] - y[0]) / 2
@@ -71,7 +65,7 @@ def radial_mean(
     if not 0 < r_max <= inscribed_radius:
         raise ValueError("r_max must be positive and within the centered inscribed circle")
 
-    nr = int(np.ceil(r_max / min(pitches))) + 1 if nr is None else index(nr)
+    nr = int(np.ceil(r_max / min(dx, dy))) + 1 if nr is None else index(nr)
     ntheta = index(ntheta)
     if nr < 2 or ntheta < 4:
         raise ValueError("nr must be at least 2 and ntheta at least 4")

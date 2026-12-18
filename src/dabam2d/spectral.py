@@ -9,18 +9,9 @@ import numpy as np
 from scipy.interpolate import RegularGridInterpolator
 
 from .io import _order_surface, _ordered_axis, _real_array
+from .processing import _regular_pitch
 
 __all__ = ["psd_1d", "psd_2d", "psd_radial"]
-
-
-def _regular_pitch(axis: np.ndarray, name: str) -> float:
-    if axis.size < 2:
-        raise ValueError(f"{name} must have at least two samples")
-    pitch = (axis[-1] - axis[0]) / (axis.size - 1)
-    # Native HDF5 coordinates can be rounded to float32.
-    if not np.allclose(np.diff(axis), pitch, rtol=1e-4, atol=0):
-        raise ValueError(f"{name} must be regularly spaced")
-    return pitch
 
 
 def _prepare_heights(heights: np.ndarray, remove_mean: bool) -> np.ndarray:

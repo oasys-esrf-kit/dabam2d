@@ -135,7 +135,8 @@ def rotate_surface(
         return {**surface, "x": cx + (y - cy), "y": cy - (x[::-1] - cx),
                 "z": np.rot90(z).copy()}
 
-    dx, dy = _regular_pitch(x, "x"), _regular_pitch(y, "y")
+    dx = _regular_pitch(x, "x", operation="arbitrary rotation")
+    dy = _regular_pitch(y, "y", operation="arbitrary rotation")
     radians = np.deg2rad(angle_deg)
     cosine, sine = np.cos(radians), np.sin(radians)
     width, height = x[-1] - x[0], y[-1] - y[0]
@@ -402,13 +403,17 @@ def _reflect_axis(axis):
     return axis[0] + (axis[-1] - axis[::-1])
 
 
-def _regular_pitch(axis, name, *, operation="arbitrary rotation"):
+def _regular_pitch(axis: np.ndarray, name: str, *, operation: str | None = None) -> float:
     if axis.size < 2:
-        raise ValueError(f"{operation} requires at least two {name} samples")
+        if operation is not None:
+            raise ValueError(f"{operation} requires at least two {name} samples")
+        raise ValueError(f"{name} must have at least two samples")
     pitch = (axis[-1] - axis[0]) / (axis.size - 1)
     # Native HDF5 profiles can contain regularly sampled axes rounded to float32.
     if not np.allclose(np.diff(axis), pitch, rtol=1e-4, atol=0):
-        raise ValueError(f"{operation} requires a regularly spaced {name} axis")
+        if operation is not None:
+            raise ValueError(f"{operation} requires a regularly spaced {name} axis")
+        raise ValueError(f"{name} must be regularly spaced")
     return pitch
 
 
