@@ -102,7 +102,15 @@ def read_height_profile(
         elif isinstance(path, BytesIO) or h5py.is_hdf5(path):
             with h5py.File(path, "r") as file:
                 if "surface_file" in file:
-                    x, y, z = (file[f"surface_file/{key}"][()] for key in "XYZ")
+                    arrays = []
+                    for key in "XYZ":
+                        name = f"/surface_file/{key}"
+                        try:
+                            dataset = file[name]
+                        except KeyError as error:
+                            raise ValueError(f"missing HDF5 dataset {name}") from error
+                        arrays.append(dataset[()])
+                    x, y, z = arrays
                     if "metadata" in file:
                         metadata = file["metadata"]
                         if not isinstance(metadata, h5py.Group):
@@ -129,7 +137,8 @@ def read_height_profile(
         if np.isinf(z).any():
             raise ValueError("scaled height exceeds the floating-point range")
     except (KeyError, TypeError, ValueError) as error:
-        raise ValueError(f"{path}: {error}") from error
+        source = "in-memory HDF5" if isinstance(path, BytesIO) else path
+        raise ValueError(f"{source}: {error}") from error
 
     return {"x": x, "y": y, "z": z, "meta": None, "dabam": dabam}
 
@@ -374,6 +383,8 @@ def _datx_resolution(file, surface):
                     key = f"{context}.Lateral Resolution"
                     if f"{key}:Value" in attrs and f"{key}:Unit" in attrs:
                         unit = _unit(_attribute(attrs, f"{key}:Unit"))
+                        if unit not in _LENGTH_UNITS:
+                            raise ValueError(f"unsupported Zygo DATX lateral resolution unit {unit!r}")
                         return _attribute(attrs, f"{key}:Value") * _LENGTH_UNITS[unit]
     raise ValueError("missing Zygo DATX lateral resolution")
 
@@ -421,6 +432,8 @@ def _read_datx(file):
             * _attribute(attrs, "Interferometric Scale Factor")
         )
     else:
+        if unit not in _LENGTH_UNITS:
+            raise ValueError(f"unsupported Zygo DATX height unit {unit!r}")
         factor = _LENGTH_UNITS[unit]
     return axes[0], axes[1], z * factor
 
