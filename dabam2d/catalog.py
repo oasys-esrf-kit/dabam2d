@@ -18,9 +18,9 @@ from urllib.request import urlopen
 import h5py
 import numpy as np
 
-from .io import read_height_profile
-from .metadata import DabamMetadata
-from .processing import surface_gradients
+from dabam2d.io import read_height_profile
+from dabam2d.metadata import DabamMetadata
+from dabam2d.processing import surface_gradients
 
 __all__ = ["build_catalog", "load_catalog", "filter_catalog", "load_profile"]
 

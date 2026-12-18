@@ -9,7 +9,7 @@ from typing import Literal
 
 import numpy as np
 
-from .io import _order_surface, _real_array
+from dabam2d.io import _order_surface, _real_array
 
 __all__ = [
     "fill_missing_heights",

@@ -21,7 +21,7 @@ from operator import index
 import numpy as np
 from scipy.special import eval_chebyt, eval_jacobi, eval_legendre
 
-from ..io import _ordered_axis, _real_array
+from dabam2d.io import _ordered_axis, _real_array
 
 
 def noll_to_zern(j):

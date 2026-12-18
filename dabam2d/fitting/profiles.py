@@ -14,8 +14,8 @@ from scipy.interpolate import RegularGridInterpolator
 from scipy.sparse import coo_matrix
 from scipy.sparse.linalg import lsmr
 
-from ..io import _order_surface, _real_array
-from ..processing import _regular_pitch
+from dabam2d.io import _order_surface, _real_array
+from dabam2d.processing import _regular_pitch
 
 
 def radial_mean(

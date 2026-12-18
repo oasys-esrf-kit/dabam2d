@@ -3,6 +3,6 @@
 
 """Tools for two-dimensional X-ray optics metrology."""
 
-from . import catalog, fitting, io, metadata, processing, spectral, synthetic, viz
+from dabam2d import catalog, fitting, io, metadata, processing, spectral, synthetic, viz
 
 __all__ = ["catalog", "fitting", "io", "metadata", "processing", "spectral", "synthetic", "viz"]

@@ -8,8 +8,8 @@ from collections.abc import Mapping
 import numpy as np
 from scipy.interpolate import RegularGridInterpolator
 
-from .io import _order_surface, _ordered_axis, _real_array
-from .processing import _regular_pitch
+from dabam2d.io import _order_surface, _ordered_axis, _real_array
+from dabam2d.processing import _regular_pitch
 
 __all__ = ["psd_1d", "psd_2d", "psd_radial"]
 

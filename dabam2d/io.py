@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 import h5py
 import numpy as np
 
-from .metadata import DabamMetadata
+from dabam2d.metadata import DabamMetadata
 
 __all__ = ["read_height_profile", "write_height_profile"]
 

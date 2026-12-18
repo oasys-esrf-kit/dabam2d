@@ -8,9 +8,9 @@ from collections.abc import Sequence
 import numpy as np
 from scipy import fft
 
-from .fitting import polynomial_modes
-from .fitting.polynomial import _mode_numbers
-from .io import _real_array
+from dabam2d.fitting import polynomial_modes
+from dabam2d.fitting.polynomial import _mode_numbers
+from dabam2d.io import _real_array
 
 __all__ = ["fractal_surface", "polynomial_surface"]
 
