@@ -67,16 +67,17 @@ class MetadataTests(unittest.TestCase):
                 self.assertNotIn("metadata", profile)
             self.assertIsNone(read_height_profile(path)["dabam"])
 
-    def test_reader_rejects_unrecognized_metadata_field(self):
+    def test_reader_skips_unrecognized_metadata_fields(self):
         surface = {"x": [0.0, 1.0], "y": [0.0, 1.0], "z": np.zeros((2, 2))}
+        record = DabamMetadata(OPTIC="mirror", SURFACE_SHAPE="plane")
         with TemporaryDirectory() as directory:
             path = Path(directory) / "profile.h5"
-            write_height_profile(path, surface, dabam=DabamMetadata(OPTIC="mirror"))
+            write_height_profile(path, surface, dabam=record)
             with h5py.File(path, "r+") as profile:
-                profile["metadata"].create_dataset("WIDTH", data=1.0)
-            with self.assertRaisesRegex(ValueError, "profile.h5.*WIDTH"):
-                read_height_profile(path)
-
+                metadata = profile["metadata"]
+                metadata.create_dataset("NEW_FIELD", data="test")
+                metadata.create_group("FUTURE_GROUP")
+            self.assertEqual(read_height_profile(path)["dabam"], record)
 
     def test_nullable_fields_and_data_origins(self):
         from dabam2d.catalog import build_catalog, load_catalog

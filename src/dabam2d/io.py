@@ -72,7 +72,8 @@ def read_height_profile(
     By default the mean coordinate is subtracted from each axis. Set
     center=False to retain the coordinate origin stored in the file.
     The returned `meta` entry is initialized to None. The `dabam` entry
-    contains the embedded contributor metadata, or None if absent.
+    contains recognized contributor metadata, or None if none is present.
+    Unknown HDF5 metadata fields are skipped.
 
     Raises OSError for file access failures and ValueError for invalid or
     unsupported profile data.
@@ -189,8 +190,13 @@ def write_height_profile(
 
 
 def _read_dabam_metadata(group: h5py.Group) -> DabamMetadata | None:
+    field_names = {field.name for field in fields(DabamMetadata)}
+    print(field_names)
     values = {"OPTIC": None, "SURFACE_SHAPE": None}
-    for name, dataset in group.items():
+    for name in group:
+        if name not in field_names:
+            continue
+        dataset = group.get(name)
         if not isinstance(dataset, h5py.Dataset) or dataset.shape != ():
             raise ValueError(f"{group.name}/{name} must be a scalar dataset")
         value = dataset[()]
