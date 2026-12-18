@@ -70,12 +70,13 @@ def fractal_surface(
     rolloff: float = 0.0,
     seed: int | None = None,
 ) -> dict[str, np.ndarray | dict[str, object]]:
-    """Generate an isotropic power-law surface and return its centred crop.
+    """Generate a surface with a radial power-law PSD on the requested grid.
 
     Sizes are coordinate spans in metres, rounded to the nearest whole
     pixel interval. Both axes use the same pitch in metres. The radial 2D
     PSD has signed exponent psd_slope and is flat below rolloff (cycles/m).
-    Zero disables roll-off. RMS in metres applies to the final crop.
+    Zero disables roll-off. The surface is periodic on the sampled grid
+    and normalized to the requested RMS in metres.
     """
     for name, value in (
         ("size_x", size_x), ("size_y", size_y), ("pixel_size", pixel_size),
@@ -94,20 +95,18 @@ def fractal_surface(
     ny = round(float(size_y / pixel_size)) + 1
     x = (np.arange(nx) - (nx - 1) / 2) * pixel_size
     y = (np.arange(ny) - (ny - 1) / 2) * pixel_size
-    n = max(nx, ny)
-
     # Real white noise supplies uniform random phases with Hermitian symmetry.
     rng = np.random.default_rng(seed)
-    spectrum = fft.rfft2(rng.standard_normal((n, n)))
+    spectrum = fft.rfft2(rng.standard_normal((ny, nx)))
     magnitude = np.abs(spectrum)
     np.divide(spectrum, magnitude, out=spectrum, where=magnitude > 0)
     del magnitude
 
-    fx = fft.rfftfreq(n, pixel_size)
-    fy = fft.fftfreq(n, pixel_size)
+    fx = fft.rfftfreq(nx, pixel_size)
+    fy = fft.fftfreq(ny, pixel_size)
     amplitude = np.hypot(fy[:, None], fx[None, :])
     # Reference the power law to the first nonzero bin or the plateau.
-    floor = max(rolloff, fx[1])
+    floor = max(rolloff, min(fx[1], abs(fy[1])))
     np.maximum(amplitude, floor, out=amplitude)
     amplitude /= floor if psd_slope <= 0 else amplitude.max()
     amplitude **= psd_slope / 2
@@ -115,14 +114,12 @@ def fractal_surface(
     spectrum[0, 0] = 0
     del amplitude
 
-    square = fft.irfft2(spectrum, s=(n, n), overwrite_x=True)
-    i, j = (n - nx) // 2, (n - ny) // 2
-    z = square if nx == ny else square[j:j + ny, i:i + nx].copy()
-    del square, spectrum
+    z = fft.irfft2(spectrum, s=(ny, nx), overwrite_x=True)
+    del spectrum
     z -= z.mean()
     spread = z.std()
     if not np.isfinite(spread) or spread == 0:
-        raise ValueError("the sampled spectrum has no finite variation in the requested crop")
+        raise ValueError("the sampled spectrum has no finite variation on the requested grid")
     z *= rms / spread
     meta = {"psd_slope": psd_slope, "rolloff": rolloff, "rms": rms, "seed": seed}
     return {"x": x, "y": y, "z": z, "meta": meta}
