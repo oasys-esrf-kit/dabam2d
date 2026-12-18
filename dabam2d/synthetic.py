@@ -26,11 +26,33 @@ def polynomial_surface(
     radius: float | None = None,
     seed: int | None = None,
 ) -> dict[str, np.ndarray | dict[str, object]]:
-    """Generate a profile with explicit coefficients or a target RMS in metres.
+    """Generate a polynomial surface from coefficients or a target RMS.
 
-    Basis, modes, radius and output metadata follow polynomial_modes.
-    Random profiles use Gaussian weights with zero piston coefficient.
-    RMS is the population standard deviation over the sampled aperture.
+    Parameters
+    ----------
+    x, y : array_like
+        One-dimensional coordinate axes.
+    basis : {"legendre", "chebyshev", "zernike_circular"}
+        Polynomial family.
+    modes : int or sequence of int
+        Select the first modes or an ordered list of mode numbers, as in
+        polynomial_modes.
+    rms : float, optional
+        Target population standard deviation in metres. Supply either rms or
+        coefficients.
+    coefficients : array_like, optional
+        One real coefficient per selected mode.
+    radius : float, optional
+        Circular Zernike pupil radius in the units of the axes. Defaults to
+        half the shorter span.
+    seed : int, optional
+        Seed for the Gaussian coefficient draws. The piston coefficient is set
+        to zero.
+
+    Returns
+    -------
+    dict
+        Generated surface and polynomial mode metadata.
     """
     if (rms is None) == (coefficients is None):
         raise ValueError("provide exactly one of rms or coefficients")
@@ -72,13 +94,30 @@ def fractal_surface(
     rolloff: float = 0.0,
     seed: int | None = None,
 ) -> dict[str, np.ndarray | dict[str, object]]:
-    """Generate a surface with a radial power-law PSD on the requested grid.
+    """Generate a periodic surface with a radial power-law PSD.
 
-    Sizes are coordinate spans in metres, rounded to the nearest whole
-    pixel interval. Both axes use the same pitch in metres. The radial 2D
-    PSD has signed exponent psd_slope and is flat below rolloff (cycles/m).
-    Zero disables roll-off. The surface is periodic on the sampled grid
-    and normalized to the requested RMS in metres.
+    Parameters
+    ----------
+    size_x, size_y : float
+        Coordinate spans in metres, rounded to the nearest whole pixel
+        interval.
+    pixel_size : float
+        Common sampling pitch in metres.
+    rms : float
+        Target RMS height in metres.
+    psd_slope : float
+        Signed exponent of the radial 2D PSD.
+    rolloff : float, optional
+        Frequency in cycles/m below which the spectrum is flat. Zero disables
+        roll-off.
+    seed : int, optional
+        Seed for the random phases.
+
+    Returns
+    -------
+    dict
+        Centred axes, heights on the requested grid, and the synthesis settings
+        in meta.
     """
     for name, value in (
         ("size_x", size_x), ("size_y", size_y), ("pixel_size", pixel_size),

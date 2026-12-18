@@ -21,15 +21,44 @@ SURFACE_SHAPES = (
 
 @dataclass(frozen=True, slots=True)
 class DabamMetadata:
-    """Contributor-supplied facts for one profile.
+    """Store contributor metadata for one height map.
 
-    OPTIC identifies the optic type. SURFACE_SHAPE describes the nominal
-    shape. RM and RS are nominal meridional and sagittal radii in metres
-    (vertical and horizontal in the bounce-up reference geometry). THICK
-    is the substrate thickness for mirrors or web thickness for lenses,
-    in metres. Dates retain the supplied precision: YYYY, YYYY-MM, or
-    YYYY-MM-DD. Use None for unavailable values. DATA_ORIGIN distinguishes
-    experimental, synthetic and hybrid maps independently of the optic shape.
+    Attributes
+    ----------
+    OPTIC : str or None
+        Optic type. Defaults to "unknown".
+    SURFACE_SHAPE : str or None
+        Nominal surface shape. Defaults to "unknown".
+    FABRICATION_DATE : str or None
+        Fabrication date.
+    RM, RS : float or None
+        Nominal meridional and sagittal radii in metres, vertical and
+        horizontal in the bounce-up geometry.
+    THICK : float or None
+        Mirror substrate or lens web thickness in metres.
+    SUBSTRATE : str or None
+        Substrate material.
+    COATING : str or None
+        Coating material or description.
+    FACILITY : str or None
+        Facility associated with the measurement.
+    INSTRUMENT : str or None
+        Measurement instrument.
+    POLISHING : str or None
+        Polishing method or description.
+    SCAN_DATE : str or None
+        Date of the measurement.
+    USER_REFERENCE : str or None
+        Reference supplied by the contributor.
+    USER_ADDED_BY : str or None
+        Contributor who added the record.
+    DATA_ORIGIN : str or None
+        Experimental, synthetic or hybrid origin of the map.
+
+    Notes
+    -----
+    Use None for unavailable values. Dates retain the supplied precision: YYYY,
+    YYYY-MM or YYYY-MM-DD.
     """
 
     OPTIC: str | None = "unknown"
@@ -77,7 +106,14 @@ class DabamMetadata:
                 raise ValueError(f"{name} must be text without embedded null characters")
 
     def is_empty(self) -> bool:
-        """Return True when only blank fields or unknown classifications remain."""
+        """Check whether the record contains contributor information.
+
+        Returns
+        -------
+        bool
+            True if only missing fields, blank text or unknown optic and shape
+            classifications remain.
+        """
         for field in fields(self):
             value = getattr(self, field.name)
             if field.name in ("OPTIC", "SURFACE_SHAPE") and value == "unknown":

@@ -28,13 +28,25 @@ __all__ = [
 def fill_missing_heights(
     surface: Mapping[str, np.ndarray], radius: int
 ) -> dict[str, np.ndarray]:
-    """Fill NaN heights with the median of finite neighbors within radius pixels.
+    """Fill missing heights with the median of nearby finite samples.
 
-    The radius is a positive integer. The circular neighborhood is clipped
-    to the map boundaries and sampled from the original height array. A NaN
-    with no finite neighbors within the radius remains NaN.
+    Parameters
+    ----------
+    surface : mapping
+        Height map with axes x and y and heights z[y, x].
+    radius : int
+        Positive radius of the circular neighborhood, in pixels.
 
-    Return a new surface dictionary with a copy of z and the original axes.
+    Returns
+    -------
+    dict
+        Surface with the original axes and a new height array. A NaN stays
+        missing if its neighborhood has no finite samples.
+
+    Notes
+    -----
+    Neighborhoods use the original heights and are clipped at the map
+    boundaries.
     """
     if isinstance(radius, (bool, np.bool_)):
         raise TypeError("radius must be an integer number of pixels")
@@ -66,7 +78,18 @@ def fill_missing_heights(
 
 
 def subtract_minimum_height(surface: Mapping[str, np.ndarray]) -> dict[str, np.ndarray]:
-    """Subtract the smallest finite height in metres, preserving NaNs."""
+    """Shift the smallest finite height to zero.
+
+    Parameters
+    ----------
+    surface : mapping
+        Height map with axes x and y and heights z[y, x], in metres.
+
+    Returns
+    -------
+    dict
+        Surface with shifted heights and NaNs preserved.
+    """
     x, y, z = _surface_arrays(surface)
     shifted = z.copy()
     finite = np.isfinite(z)
@@ -76,7 +99,18 @@ def subtract_minimum_height(surface: Mapping[str, np.ndarray]) -> dict[str, np.n
 
 
 def transpose_surface(surface: Mapping[str, np.ndarray]) -> dict[str, np.ndarray]:
-    """Swap the physical x and y coordinates and transpose the heights."""
+    """Exchange the physical X and Y axes of a height map.
+
+    Parameters
+    ----------
+    surface : mapping
+        Height map with axes x and y and heights z[y, x].
+
+    Returns
+    -------
+    dict
+        Surface with swapped axes and transposed heights.
+    """
     x, y, z = _surface_arrays(surface)
     return {**surface, "x": y, "y": x, "z": z.T.copy()}
 
@@ -84,10 +118,20 @@ def transpose_surface(surface: Mapping[str, np.ndarray]) -> dict[str, np.ndarray
 def flip_surface(
     surface: Mapping[str, np.ndarray], axis: str
 ) -> dict[str, np.ndarray]:
-    """Reflect the x or y coordinate about the midpoint of its extent.
+    """Reflect a height map about the midpoint of the selected axis.
 
-    The reflected axis is returned in increasing order, with its samples
-    reordered accordingly. Pass "x" for left/right or "y" for up/down.
+    Parameters
+    ----------
+    surface : mapping
+        Height map with axes x and y and heights z[y, x].
+    axis : {"x", "y"}
+        Coordinate to reflect.
+
+    Returns
+    -------
+    dict
+        Reflected surface with increasing axes and heights reordered
+        accordingly.
     """
     x, y, z = _surface_arrays(surface)
     if axis == "x":
@@ -102,15 +146,26 @@ def flip_surface(
 def rotate_surface(
     surface: Mapping[str, np.ndarray], angle_deg: float, *, fill_value: float = np.nan
 ) -> dict[str, np.ndarray]:
-    """Rotate a surface about the midpoint of its x and y extents.
+    """Rotate a height map about the midpoint of its coordinate extents.
 
-    Angles are in degrees, positive counterclockwise in the physical x-y
-    plane. Quarter turns preserve heights and NaNs exactly. Other angles
-    require regular axes with at least two samples each. Their two pitches
-    are retained independently on an expanded grid, with bilinear sampling
-    in physical coordinates. Points outside the input grid or requiring a
-    nonfinite sample are set to fill_value, which defaults to NaN. Pass a
-    finite value in metres, such as 0.0, to fill those points explicitly.
+    Parameters
+    ----------
+    surface : mapping
+        Height map with axes x and y and heights z[y, x], in metres. Angles
+        other than quarter turns require regular axes with at least two samples
+        each.
+    angle_deg : float
+        Angle in degrees, positive counterclockwise in the physical X-Y plane.
+    fill_value : float, optional
+        Height in metres for points outside the input grid or requiring a
+        missing height. Defaults to NaN.
+
+    Returns
+    -------
+    dict
+        Rotated surface. Quarter turns preserve samples and NaNs exactly. Other
+        angles use bilinear interpolation on an expanded grid with the original
+        X and Y pitches.
     """
     angle_deg, fill_value = float(angle_deg), float(fill_value)
     if not np.isfinite(angle_deg):
@@ -155,15 +210,24 @@ def rotate_surface(
 def slice_surface(
     surface: Mapping[str, np.ndarray], direction: str, position: float
 ) -> dict[str, np.ndarray | float | str]:
-    """Extract a linearly interpolated height profile at position, in metres.
+    """Extract a linearly interpolated height cut.
 
-    Use "h" for a cut parallel to x at the given y, or "v" for a cut
-    parallel to y at the given x. Return the full parallel axis, the
-    corresponding heights, the requested perpendicular position, and direction.
+    Parameters
+    ----------
+    surface : mapping
+        Height map with axes x and y and heights z[y, x].
+    direction : {"h", "v"}
+        Horizontal cut parallel to X or vertical cut parallel to Y.
+    position : float
+        Fixed coordinate in metres, within the inclusive range of the
+        perpendicular axis.
 
-    The position must be inside the inclusive perpendicular axis range.
-    At a measured coordinate the original cut is returned. Between two
-    coordinates, a missing height on either bracketing cut produces NaN.
+    Returns
+    -------
+    dict
+        The axis along the cut, interpolated heights in profile, and the
+        direction and position. Exact coordinates use the measured cut. Between
+        samples, missing bracketing heights yield NaN.
     """
     if direction not in ("h", "v"):
         raise ValueError("direction must be 'h' or 'v'")
@@ -193,10 +257,21 @@ def slice_surface(
 def slice_gradients(
     surface: Mapping[str, np.ndarray], direction: str, position: float
 ) -> dict[str, np.ndarray | float | str]:
-    """Extract height and along-cut slope from a surface with both gradients.
+    """Extract height and along-cut slope from a gradient map.
 
-    Use the same coordinates and interpolation as slice_surface. A horizontal
-    cut uses dzdx and a vertical cut uses dzdy, both in metres per metre.
+    Parameters
+    ----------
+    surface : mapping
+        Height map with dzdx and dzdy from surface_gradients.
+    direction : {"h", "v"}
+        Horizontal cut using dzdx or vertical cut using dzdy.
+    position : float
+        Fixed coordinate in metres, as in slice_surface.
+
+    Returns
+    -------
+    dict
+        The height cut and interpolated slope in metres per metre.
     """
     if "dzdx" not in surface or "dzdy" not in surface:
         raise ValueError("surface gradients must include dzdx and dzdy")
@@ -212,12 +287,24 @@ def slice_gradients(
 
 
 def surface_gradients(surface: Mapping[str, np.ndarray]) -> dict[str, np.ndarray]:
-    """Return a surface with dzdx and dzdy slope arrays in metres per metre.
+    """Calculate the X and Y slopes of a height map.
 
-    The axes require at least two samples each and may be nonuniform.
-    The returned axes are increasing, with both slopes indexed like z[y, x].
-    Boundary differences are one-sided. Missing heights yield NaN slopes
-    at those positions and wherever a difference uses a missing sample.
+    Parameters
+    ----------
+    surface : mapping
+        Height map with at least two samples per axis. The axes may be
+        nonuniform.
+
+    Returns
+    -------
+    dict
+        Surface with increasing axes and slope arrays dzdx and dzdy indexed
+        like z[y, x], in metres per metre.
+
+    Notes
+    -----
+    Boundary differences are one-sided. Missing heights propagate to slopes at
+    those samples and wherever the difference uses them.
     """
     x, y, z = _surface_arrays(surface)
     if x.size < 2 or y.size < 2:
@@ -238,29 +325,34 @@ def filter_surface(
     method: str = "gaussian",
     order: int = 4,
 ) -> dict[str, object]:
-    """Filter heights with a cutoff period in metres.
+    """Apply a spatial filter to a height map.
 
-    A scalar period gives the same cutoff in every direction. A pair
-    (period_x, period_y) sets the axial cutoffs independently. At the
-    corresponding spatial frequency (1 / period), Gaussian, Butterworth
-    and erf low-pass responses have half amplitude. Periods near the sampling
-    limit are interpretable only over the frequencies resolved by the grid.
+    Parameters
+    ----------
+    surface : mapping
+        Height map on a complete, regular grid with finite heights.
+    cutoff_period : float or tuple of float
+        Cutoff period in metres. Use one period for a circular response or an X
+        and Y pair for an elliptical response.
+    mode : {"lowpass", "highpass"}, optional
+        Keep low frequencies or their complement, respectively. Hyphenated and
+        short spellings are accepted.
+    method : {"gaussian", "butterworth", "ideal", "erf"}, optional
+        Filter response. Ideal gives a hard cutoff and erf a tapered cutoff.
+    order : int, optional
+        Butterworth order or full 90%-to-10% erf transition width, in coarser
+        normalized frequency bins.
 
-    The default Gaussian has a gradual roll-off. Use method="butterworth"
-    for the steeper response 1 / (1 + rho**(2 * order)), where rho is
-    the radial frequency normalized by the axial cutoffs. The order
-    controls steepness for Butterworth. Use method="ideal" for a hard FFT
-    cutoff or method="erf" for a tapered FFT cutoff. For erf, order is the
-    full 90%-to-10% amplitude transition width in units of the coarser of
-    the two bin spacings in normalized frequency.
-    All methods have a circular response with a scalar period and an
-    elliptical response with unequal periods.
+    Returns
+    -------
+    dict
+        Filtered surface with increasing axes and filter settings in meta.
 
-    Use lowpass, low-pass or low for smoothing, or highpass, high-pass
-    or high for the complementary component. The selected response is
-    applied directly in frequency space. Ideal and erf use periodic boundaries. Gaussian and Butterworth use reflected
-    boundaries. All methods require a complete, regular grid.
-    Return one surface with increasing axes and filter settings in meta.
+    Notes
+    -----
+    Gaussian, Butterworth and erf low-pass responses have half amplitude at the
+    cutoff frequency. Gaussian and Butterworth use reflected boundaries. Ideal
+    and erf use periodic boundaries.
     """
     from scipy.fft import dctn, fftfreq, idctn, irfft2, rfft2, rfftfreq
     from scipy.special import erfc, erfinv
@@ -354,18 +446,32 @@ def sum_profiles(
     *,
     domain: Literal["union", "intersection"],
 ) -> dict[str, np.ndarray | dict]:
-    """Sum registered height maps and return x, y, z[y, x], and empty meta.
+    """Sum registered height maps on a common grid.
 
-    Input coordinates and heights must use common units. Each output axis
-    retains a shared input axis when possible. Otherwise it uses the finest
-    input pitch, anchored at that input's first sample. For an unevenly
-    spaced axis, its smallest interval defines its pitch. Equal pitches
-    favor the lower origin.
+    Parameters
+    ----------
+    profiles : iterable of mapping
+        Height maps with consistent coordinate and height units.
+    domain : {"union", "intersection"}
+        Round union bounds outward and use zero outside each footprint, or
+        round intersection bounds inward to the common region.
 
-    Union rounds the bounds outward to grid points and uses zero outside
-    each input footprint. Intersection rounds inward and raises ValueError
-    when there is no common grid point. Within each footprint, resampling
-    is linear along each axis and preserves missing heights as NaN.
+    Returns
+    -------
+    dict
+        Common axes x and y, summed heights z[y, x], and empty meta.
+
+    Raises
+    ------
+    ValueError
+        If an intersection contains no common output sample.
+
+    Notes
+    -----
+    Shared axes are retained. Otherwise use the finest input pitch, anchored to
+    its first coordinate. An uneven axis contributes its shortest interval, and
+    equal pitches favor the lower origin. Linear resampling preserves missing
+    heights within each footprint.
     """
     if domain not in ("union", "intersection"):
         raise ValueError("domain must be 'union' or 'intersection'")

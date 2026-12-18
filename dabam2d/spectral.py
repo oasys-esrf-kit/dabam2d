@@ -23,16 +23,26 @@ def _prepare_heights(heights: np.ndarray, remove_mean: bool) -> np.ndarray:
 def psd_1d(
     profile: Mapping[str, object], *, remove_mean: bool = True
 ) -> dict[str, np.ndarray | dict[str, str]]:
-    """Return a one-sided height PSD from a slice dictionary.
+    """Calculate the one-sided height PSD of a cut.
 
-    The input has a regular coordinate `axis` and corresponding `profile`
-    heights, both in metres. The output contains `frequency` in cycles/m
-    and `psd` in m³. DC and the even-length Nyquist bin are counted once.
-    Summing the PSD times the frequency spacing gives the mean-square
-    height after optional mean removal (enabled by default).
-    The result includes `cumulative_rms` in metres at each frequency,
-    summing one-sided bin power from low to high and excluding DC.
-    The result includes a `meta.psd_kind` tag for plotting.
+    Parameters
+    ----------
+    profile : mapping
+        Regular coordinate axis and corresponding finite profile heights, both
+        in metres.
+    remove_mean : bool, optional
+        Subtract the mean height before transforming. Enabled by default.
+
+    Returns
+    -------
+    dict
+        Frequency in cycles/m, psd in cubic metres, cumulative_rms in metres
+        excluding DC, and a meta.psd_kind tag for plotting.
+
+    Notes
+    -----
+    DC and an even-length Nyquist bin are counted once. Summing the PSD times
+    the bin spacing gives the mean-square height after optional mean removal.
     """
     axis = _real_array(profile["axis"])
     heights = _real_array(profile["profile"])
@@ -62,14 +72,26 @@ def psd_1d(
 def psd_2d(
     surface: Mapping[str, object], *, remove_mean: bool = True
 ) -> dict[str, np.ndarray | dict[str, str]]:
-    """Return the two-sided height PSD of a DABAM2D surface.
+    """Calculate the two-sided height PSD of a surface.
 
-    The input has regular axes `x` and `y` and heights `z[y, x]` in metres.
-    The output contains increasing axes `frequency_x` and `frequency_y`
-    in cycles/m and `psd` in m⁴, indexed by y frequency then x frequency.
-    Summing the PSD times the frequency-bin area gives the mean-square
-    height after optional mean removal (enabled by default).
-    The result includes a `meta.psd_kind` tag for plotting.
+    Parameters
+    ----------
+    surface : mapping
+        Regular axes x and y and finite heights z[y, x], all in metres.
+    remove_mean : bool, optional
+        Subtract the mean height before transforming. Enabled by default.
+
+    Returns
+    -------
+    dict
+        Increasing frequency_x and frequency_y axes in cycles/m, psd in metres
+        to the fourth power indexed by Y then X frequency, and a meta.psd_kind
+        tag.
+
+    Notes
+    -----
+    Summing the PSD times the frequency-bin area gives the mean-square height
+    after optional mean removal.
     """
     x, y, z = _order_surface(*(_real_array(surface[key]) for key in ("x", "y", "z")))
     dx = _regular_pitch(x, "x")
@@ -90,16 +112,26 @@ def psd_2d(
 def psd_radial(
     surface: Mapping[str, object], *, remove_mean: bool = True
 ) -> dict[str, np.ndarray | dict[str, str]]:
-    """Return the azimuthal mean of the 2D PSD as a frequency curve.
+    """Calculate the azimuthal mean of the two-dimensional height PSD.
 
-    Frequencies are radial distances from DC in cycles/m. The PSD retains
-    its areal units (m⁴). Sample linearly interpolated values on rings
-    inside the frequency grid, ending at the largest fully covered ring.
-    If no positive radius fits, return just the DC sample.
-    The result includes `cumulative_rms` in metres, from 2D FFT bins
-    with centre frequencies within each radius, excluding DC. Bins
-    beyond the final radius do not contribute. The result includes a
-    `meta.psd_kind` tag for plotting.
+    Parameters
+    ----------
+    surface : mapping
+        Regular axes x and y and finite heights z[y, x], all in metres.
+    remove_mean : bool, optional
+        Subtract the mean height before transforming. Enabled by default.
+
+    Returns
+    -------
+    dict
+        Radial frequency in cycles/m, azimuthal psd in metres to the fourth
+        power, cumulative_rms in metres, and a meta.psd_kind tag.
+
+    Notes
+    -----
+    Rings are interpolated up to the largest fully sampled radius. If no
+    positive radius fits, only DC is returned. Cumulative RMS sums 2D bin power
+    inside each radius, excluding DC.
     """
     spectrum = psd_2d(surface, remove_mean=remove_mean)
     fx, fy = spectrum["frequency_x"], spectrum["frequency_y"]

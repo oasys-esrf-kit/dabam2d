@@ -59,24 +59,40 @@ def read_height_profile(
     height_scale: float = 1.0,
     center: bool = True,
 ) -> dict[str, np.ndarray | DabamMetadata | None]:
-    """Load a height map with one-dimensional x and y and z indexed as z[y, x].
+    """Read a two-dimensional metrology height map.
 
-    A BytesIO buffer is accepted for DABAM2D HDF5 only and remains open.
-    File paths support DABAM2D HDF5, Zygo MetroPro DAT, Zygo Mx DATX, Zygo XYZ
-    Format 1, Wyko OPD, Bruker OPDx, SRW tabulated 2D surfaces, and
-    comma-separated x,y,z triplets.
-    Headerless triplets use the supplied scales to convert to metres. For
-    calibrated formats the reader decodes to metres before applying the scales.
-    Known invalid heights are represented by NaN. Axes are returned in ascending
-    order. The scales must be finite, and axes_scale must be nonzero.
-    By default the mean coordinate is subtracted from each axis. Set
-    center=False to retain the coordinate origin stored in the file.
-    The returned `meta` entry is initialized to None. The `dabam` entry
-    contains recognized contributor metadata, or None if none is present.
-    Unknown HDF5 metadata fields are skipped.
+    Parameters
+    ----------
+    path : str, pathlib.Path or io.BytesIO
+        File path, or a DABAM2D HDF5 buffer that remains open after reading.
+    axes_scale : float, optional
+        Finite, nonzero multiplier for lateral coordinates.
+    height_scale : float, optional
+        Finite multiplier for heights.
+    center : bool, optional
+        Subtract the mean of each coordinate axis. Enabled by default.
 
-    Raises OSError for file access failures and ValueError for invalid or
-    unsupported profile data.
+    Returns
+    -------
+    dict
+        Increasing axes x and y, heights z[y, x], meta set to None, and
+        recognized contributor metadata in dabam, or None if absent. Known
+        invalid heights are represented by NaN.
+
+    Raises
+    ------
+    OSError
+        If the file cannot be accessed.
+    ValueError
+        If the scales or profile data are invalid or the format is unsupported.
+
+    Notes
+    -----
+    Supported formats include DABAM2D HDF5, Zygo MetroPro DAT, Mx DATX and XYZ
+    Format 1, Wyko OPD, Bruker OPDx, SRW tables, and comma-separated XYZ
+    triplets. Calibrated files are converted to metres before scaling. Use the
+    scales to convert uncalibrated triplets to metres. Unknown HDF5 metadata
+    fields are skipped.
     """
     axes_scale, height_scale = float(axes_scale), float(height_scale)
     if not np.isfinite([axes_scale, height_scale]).all() or axes_scale == 0:
@@ -150,16 +166,31 @@ def write_height_profile(
     dabam: DabamMetadata | None = None,
     overwrite: bool = True,
 ) -> None:
-    """Save a DABAM2D height map as float64 datasets under /surface_file.
+    """Write a DABAM2D height map as HDF5.
 
-    The surface has one-dimensional x and y coordinates in metres and a
-    height array z in metres with shape (len(y), len(x)). Descending axes
-    are reordered with their corresponding samples. NaN heights are
-    preserved. Z uses lossless gzip compression with byte shuffling.
-    Optional contributor metadata is stored as scalar datasets under /metadata.
-    Fields with value None are omitted.
-    Existing files are replaced by default. Pass overwrite=False to raise
-    FileExistsError instead. The finished file's permissions follow the umask.
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        Destination file in an existing directory.
+    surface : mapping
+        One-dimensional axes x and y and heights z[y, x], all in metres.
+        Descending axes are reordered and NaN heights are preserved.
+    dabam : DabamMetadata, optional
+        Contributor metadata stored as scalar datasets under /metadata. Fields
+        set to None are omitted.
+    overwrite : bool, optional
+        Replace an existing file. Enabled by default.
+
+    Raises
+    ------
+    FileExistsError
+        If the destination exists and overwrite is False.
+
+    Notes
+    -----
+    The /surface_file group stores float64 arrays. Heights use lossless gzip
+    compression with byte shuffling. The finished file follows the process
+    umask.
     """
     if dabam is not None and not isinstance(dabam, DabamMetadata):
         raise TypeError("dabam must be a DabamMetadata record or None")
@@ -504,7 +535,13 @@ def _opd_number(blocks, name, *, default=None):
 
 
 class _OpdxRecords:
-    """Consume length-prefixed OPDx records within a bounded buffer."""
+    """Consume length-prefixed OPDx records from a bounded buffer.
+
+    Parameters
+    ----------
+    buffer : bytes-like
+        OPDx data to read sequentially.
+    """
 
     def __init__(self, buffer):
         self.buffer = buffer

@@ -18,29 +18,27 @@ def fit_polynomial(
     modes: int | Sequence[int],
     radius: float | None = None,
 ) -> dict[str, np.ndarray | dict[str, object]]:
-    """Fit the selected polynomial modes jointly to finite surface heights.
+    """Fit polynomial modes jointly to the finite heights of a surface.
 
     Parameters
     ----------
     surface : mapping
-        Axes `x` and `y`, a real height array `z` of shape (len(y), len(x)),
-        and optional `meta` to carry into the fit.
-    basis : str
-        Polynomial family. "legendre", "chebyshev", or "zernike_circular".
+        Axes x and y, heights z[y, x], and optional meta.
+    basis : {"legendre", "chebyshev", "zernike_circular"}
+        Polynomial family.
     modes : int or sequence of int
-        A positive integer selects modes 1 through that integer. A sequence
-        selects only the listed modes, in order. Circular Zernike uses Noll indices.
+        Select the first modes or an ordered list of mode numbers. Circular
+        Zernike uses Noll indices.
     radius : float, optional
-        Circular Zernike pupil radius in the units of x and y. Defaults to half
-        the shorter axis span. The pupil is centered at the grid midpoint.
+        Radius of the centred circular Zernike pupil, in axis units. Defaults
+        to half the shorter span.
 
     Returns
     -------
     dict
-        The original axes and the fitted `z`, the sum of the selected modes
-        scaled by their least-squares coefficients. Heights excluded from
-        the fit are NaN in the result. Metadata records the basis, ordered
-        mode numbers, degree or (n, m) pairs, and coefficients in input height units.
+        Original axes, fitted heights with NaN where samples were excluded, and
+        metadata with the basis, mode numbers, degree or (n, m) pairs, and
+        coefficients in input height units.
 
     Raises
     ------

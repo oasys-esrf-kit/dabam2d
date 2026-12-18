@@ -30,26 +30,23 @@ def radial_mean(
     Parameters
     ----------
     surface : mapping
-        One-dimensional, regular, monotonic axes `x` and `y` in the same
-        physical units and a real array `z` of shape (len(y), len(x)).
-        The axes may have different spacings and spans. The averaging center
-        is the midpoint of the two axes.
+        Regular axes x and y in common physical units and heights z[y, x].
+        Averaging is centred at the midpoint of the axes.
     r_max : float, optional
-        Positive outer radius in the units of the axes. Defaults to half
-        the shorter axis span and cannot exceed that value.
+        Positive outer radius, at most half the shorter span. Defaults to that
+        limit.
     nr : int, optional
-        Number of radial samples, including zero and r_max. By default the
-        radial spacing is at most the finer of the two grid spacings.
+        Number of radial samples including both endpoints. By default the
+        radial step is at most the finer axis spacing.
     ntheta : int, optional
-        Number of equally spaced angles per ring. Must be at least four.
+        Number of equally spaced angles per ring, at least four.
 
     Returns
     -------
     dict
-        The original axes and the fitted `z` in the input height units.
-        Rings with any non-finite angular samples have no estimate. The
-        reconstruction has NaN outside r_max and across unsupported rings.
-        Metadata is copied with `average` set to "radial".
+        Original axes and reconstructed heights in the input units. Unsupported
+        rings and points beyond r_max are NaN. Metadata records the radial
+        average.
     """
     input_x, input_y, z = (_real_array(surface[key]) for key in ("x", "y", "z"))
     x, y, z = _order_surface(input_x, input_y, z)
@@ -102,20 +99,17 @@ def projection_mean(
     Parameters
     ----------
     surface : mapping
-        Monotonic one-dimensional axes `x` and `y`, and a real array
-        `z` with shape (len(y), len(x)).
+        Monotonic one-dimensional axes x and y and heights z[y, x].
     axis : {"x", "y", "both"}, optional
-        "x" averages over rows and "y" averages over columns. "both"
-        fits the sum of an x profile and a y profile by unweighted least
-        squares over the finite samples.
+        Average over rows for "x" or columns for "y". For "both", fit the sum
+        of an X and a Y profile by unweighted least squares over finite
+        samples.
 
     Returns
     -------
     dict
-        The original axes and fitted `z` in the input height units.
-        Pixels with non-finite input heights have NaN fitted values.
-        Metadata is copied with `average` set to "projection_x",
-        "projection_y", or "projection_both".
+        Original axes, fitted heights with NaNs at missing input samples, and
+        metadata identifying the selected projection.
     """
     if axis not in ("x", "y", "both"):
         raise ValueError("axis must be 'x', 'y', or 'both'")

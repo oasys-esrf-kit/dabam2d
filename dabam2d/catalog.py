@@ -35,14 +35,23 @@ _Bounds = tuple[float | None, float | None]
 
 
 def build_catalog(folder: str | Path) -> dict[str, str | int | list[str]]:
-    """Write dabam2d-summary.json into folder and return the scan statistics.
+    """Write a catalog summary to dabam2d-summary.json.
 
-    Scan visible files directly in folder, excluding the summary itself.
-    Record unsupported files and surface maps without contributor metadata.
-    A malformed DABAM2D profile raises an error and preserves the existing
-    summary. Relative profile paths allow the same catalog to be served over
-    HTTPS or used locally. The returned and saved build_date is an ISO 8601
-    UTC timestamp with second precision.
+    Parameters
+    ----------
+    folder : str or pathlib.Path
+        Directory scanned for visible files. The summary itself is excluded.
+
+    Returns
+    -------
+    dict
+        Scan counts, filenames for unsupported files and profiles without
+        metadata, and the UTC build timestamp in ISO 8601 format.
+
+    Notes
+    -----
+    The summary uses relative profile paths for local and HTTPS access. A
+    malformed profile leaves the previous summary intact.
     """
     folder = Path(folder)
     profiles = []
@@ -102,10 +111,18 @@ def build_catalog(folder: str | Path) -> dict[str, str | int | list[str]]:
 
 
 def load_catalog(source: str | Path) -> dict[str, object]:
-    """Load a summary from a local JSON file, database folder, or HTTPS URL.
+    """Load a DABAM2D catalog summary.
 
-    The HTTPS URL must point to the summary JSON. Profile paths in the
-    returned records remain relative to the summary.
+    Parameters
+    ----------
+    source : str or pathlib.Path
+        Local summary file, folder containing it, or HTTPS URL to the JSON
+        file.
+
+    Returns
+    -------
+    dict
+        Catalog with profile records and relative paths.
     """
     try:
         if isinstance(source, str) and source.startswith("https://"):
@@ -128,10 +145,23 @@ def load_catalog(source: str | Path) -> dict[str, object]:
 def load_profile(
     source: str | Path, entry: Mapping[str, object]
 ) -> dict[str, np.ndarray | DabamMetadata | None]:
-    """Read one DABAM2D entry relative to the source passed to load_catalog.
+    """Load the height map described by a catalog entry.
 
-    The profile must sit beside the summary and contain contributor metadata.
-    Preserve the stored coordinate origin. HTTPS downloads stay in memory.
+    Parameters
+    ----------
+    source : str or pathlib.Path
+        The catalog source passed to load_catalog.
+    entry : mapping
+        Profile record whose path names a file beside the summary.
+
+    Returns
+    -------
+    dict
+        Height map with its stored coordinate origin and contributor metadata.
+
+    Notes
+    -----
+    HTTPS downloads are read in memory.
     """
     name = entry.get("path")
     if (not isinstance(name, str) or not name or name.startswith(".")
@@ -169,14 +199,31 @@ def filter_catalog(
     length: _Bounds | None = None,
     height_rms: _Bounds | None = None,
 ) -> list[dict[str, object]]:
-    """Return matching entries in catalog order without opening profile files.
+    """Filter a catalog without opening its profile files.
 
-    Text matches whole values, ignoring case and surrounding whitespace.
-    Common aliases match official substrate labels. Each numeric range
-    is an inclusive (minimum, maximum) pair in metres, with None for an
-    open end. Radii are signed and the flat marker is excluded from active
-    radius ranges. Unknown values fail active filters. All active filters
-    must match.
+    Parameters
+    ----------
+    catalog : mapping
+        Summary returned by load_catalog.
+    optic, surface_shape, substrate : str, optional
+        Whole-value matches, ignoring case and surrounding whitespace.
+        Substrate aliases are accepted.
+    rm, rs : tuple of float or None, optional
+        Inclusive bounds for the signed meridional and sagittal radii, in
+        metres. Flat markers are excluded when a radius filter is active.
+    width, length, height_rms : tuple of float or None, optional
+        Inclusive bounds for the X span, Y span and RMS height, respectively,
+        in metres.
+
+    Returns
+    -------
+    list of dict
+        Entries that pass all active filters, in catalog order.
+
+    Notes
+    -----
+    Use None for an open bound. Unknown values fail the corresponding active
+    filter.
     """
     text_filters = {
         key: _text_key(value, key)

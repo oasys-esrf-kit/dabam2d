@@ -50,21 +50,41 @@ def plot_height_profile(
     aspect_ratio: bool = True,
     ax: Axes | None = None,
 ) -> tuple[Figure, Axes]:
-    """Plot a surface dictionary whose x, y and z arrays are in metres.
+    """Plot a surface height or slope map.
 
-    Use m, mm or um for both lateral axes, and um, nm or A for height.
-    Supply x and y limits in axes_unit and colour limits in the displayed
-    height or slope unit. Set data_key to select a different 2D array.
-    The keys dzdx and dzdy represent slopes in m/m and use slope_unit
-    (rad, mrad, urad or nrad). Their automatic colour limits are symmetric
-    about zero when both limits are omitted.
-    None uses the corresponding automatic limit. Set aspect_ratio=False
-    to fill the plot area for long, narrow surfaces. By default the plot
-    preserves the physical aspect ratio. NaN heights are left blank.
-    Pass a Matplotlib colormap name or Colormap instance as cmap.
+    Parameters
+    ----------
+    surface : mapping
+        Axes x and y in metres and the selected two-dimensional data array.
+    axes_unit : {"m", "mm", "um"}, optional
+        Display unit for both coordinate axes.
+    height_unit : {"um", "nm", "A"}, optional
+        Display unit for heights supplied in metres.
+    data_key : str, optional
+        Data array to plot. Defaults to z. Use dzdx or dzdy for slopes in
+        metres per metre.
+    slope_unit : {"rad", "mrad", "urad", "nrad"}, optional
+        Display unit for slopes.
+    xmin, xmax, ymin, ymax : float, optional
+        Plot bounds in axes_unit. Omitted bounds are automatic.
+    vmin, vmax : float, optional
+        Colour limits in the displayed height or slope unit. Automatic slope
+        limits are symmetric when both are omitted.
+    cmap : str or matplotlib.colors.Colormap, optional
+        Colormap for the map.
+    scale_bar : bool, optional
+        Draw a lateral scale bar.
+    aspect_ratio : bool, optional
+        Preserve equal physical scaling on both axes. Enabled by default.
+    ax : matplotlib.axes.Axes, optional
+        Existing axes on which to plot.
 
-    Return the Matplotlib figure and map axes without showing the figure.
-    Pass an existing ax to embed the plot in another figure.
+    Returns
+    -------
+    fig : matplotlib.figure.Figure
+        Figure containing the map.
+    ax : matplotlib.axes.Axes
+        Map axes. Missing values are left blank.
     """
     from matplotlib import pyplot as plt
     from mpl_toolkits.axes_grid1.anchored_artists import AnchoredSizeBar
@@ -131,11 +151,28 @@ def plot_slope_profile(
     cmap: str | Colormap = "RdBu_r",
     **kwargs,
 ) -> tuple[Figure, Axes]:
-    """Plot one slope component from processing.surface_gradients.
+    """Plot one component of the surface slope.
 
-    Accept x, h, hor or horizontal for dzdx, and y, v, ver or vertical
-    for dzdy, ignoring case. Additional plotting options are forwarded
-    to plot_height_profile. Colour limits use slope_unit.
+    Parameters
+    ----------
+    surface : mapping
+        Height map with dzdx and dzdy from surface_gradients.
+    direction : str, optional
+        Use x, h, hor or horizontal for dzdx, or y, v, ver or vertical for
+        dzdy. Matching ignores case.
+    slope_unit : {"rad", "mrad", "urad", "nrad"}, optional
+        Display unit for slopes and colour limits.
+    cmap : str or matplotlib.colors.Colormap, optional
+        Colormap for the slope map.
+    **kwargs
+        Additional options passed to plot_height_profile.
+
+    Returns
+    -------
+    fig : matplotlib.figure.Figure
+        Figure containing the map.
+    ax : matplotlib.axes.Axes
+        Slope map axes.
     """
     direction = direction.casefold()
     if direction in ("x", "h", "hor", "horizontal"):
@@ -161,13 +198,35 @@ def plot_height_cut(
     color: str = "#21918c",
     ax: Axes | None = None,
 ) -> tuple[Figure, Axes]:
-    """Plot a cut returned by processing.slice_surface, with values in metres.
+    """Plot a height or slope cut.
 
-    The horizontal limits use axes_unit. Plot the stored slope by setting
-    data_key="slope". Vertical limits use height_unit or slope_unit accordingly.
-    The cut direction identifies the plotted and fixed coordinates.
-    Missing heights appear as gaps in the line. Pass an existing ax to embed
-    the plot. Return the figure and axes without showing the figure.
+    Parameters
+    ----------
+    cut : mapping
+        Output of slice_surface or slice_gradients, with coordinates in metres.
+    axes_unit : {"m", "mm", "um"}, optional
+        Display unit for the coordinate along the cut.
+    height_unit : {"um", "nm", "A"}, optional
+        Display unit for heights.
+    data_key : {"profile", "slope"}, optional
+        Plot heights or stored slope values.
+    slope_unit : {"rad", "mrad", "urad", "nrad"}, optional
+        Display unit when plotting slopes.
+    xmin, xmax : float, optional
+        Horizontal bounds in axes_unit.
+    ymin, ymax : float, optional
+        Vertical bounds in the displayed height or slope unit.
+    color : str, optional
+        Matplotlib line colour.
+    ax : matplotlib.axes.Axes, optional
+        Existing axes on which to plot.
+
+    Returns
+    -------
+    fig : matplotlib.figure.Figure
+        Figure containing the cut.
+    ax : matplotlib.axes.Axes
+        Cut axes, with gaps at missing samples.
     """
     from matplotlib import pyplot as plt
 
@@ -220,7 +279,25 @@ def plot_slope_cut(
     slope_unit: str = "urad",
     **kwargs,
 ) -> tuple[Figure, Axes]:
-    """Plot slope values from processing.slice_gradients in the requested units."""
+    """Plot the along-cut slope from slice_gradients.
+
+    Parameters
+    ----------
+    cut : mapping
+        Height and slope cut with coordinates in metres and slopes in metres
+        per metre.
+    slope_unit : {"rad", "mrad", "urad", "nrad"}, optional
+        Display unit for slopes.
+    **kwargs
+        Additional options passed to plot_height_cut.
+
+    Returns
+    -------
+    fig : matplotlib.figure.Figure
+        Figure containing the cut.
+    ax : matplotlib.axes.Axes
+        Slope cut axes.
+    """
     return plot_height_cut(cut, data_key="slope", slope_unit=slope_unit, **kwargs)
 
 
@@ -238,16 +315,39 @@ def plot_psd_curve(
     show_cumulative: bool = False,
     ax: Axes | tuple[Axes, Axes] | np.ndarray | None = None,
 ) -> tuple[Figure, Axes | tuple[Axes, Axes]]:
-    """Plot a slice or radial PSD on log-log axes.
+    """Plot a slice or radial PSD on logarithmic axes.
 
-    The PSD kind in the spectrum metadata determines the labels and units.
-    Limits are in the displayed units. DC is omitted and nonpositive PSD
-    values appear as gaps. Pass an existing ax to overlay comparable curves.
-    With show_cumulative=True, add a lower panel with linear RMS in
-    height_unit, sharing the log frequency axis. To reuse panels, pass
-    a pair (PSD axes, RMS axes) with shared x in the same figure. The
-    y limits apply to the PSD panel. Return (figure, axes), with axes
-    a pair in stacked mode, without showing the figure.
+    Parameters
+    ----------
+    spectrum : mapping
+        Spectrum from psd_1d or psd_radial. The PSD kind determines the labels
+        and units.
+    axes_unit : {"m", "mm", "um"}, optional
+        Length unit used for spatial frequency.
+    height_unit : {"um", "nm", "A"}, optional
+        Height unit used for PSD and cumulative RMS.
+    xmin, xmax, ymin, ymax : float, optional
+        PSD panel limits in displayed units.
+    color : str, optional
+        Matplotlib line colour.
+    label : str, optional
+        Label for the PSD and cumulative RMS curves.
+    show_cumulative : bool, optional
+        Add a linear RMS panel beneath the PSD, sharing the frequency axis.
+    ax : matplotlib.axes.Axes, tuple of Axes or ndarray, optional
+        Existing PSD axes, or a tuple or NumPy array of two axes in the same
+        figure sharing X when showing both panels.
+
+    Returns
+    -------
+    fig : matplotlib.figure.Figure
+        Figure containing the plot.
+    axes : matplotlib.axes.Axes or tuple of Axes
+        PSD axes or the pair of PSD and cumulative RMS axes.
+
+    Notes
+    -----
+    DC is omitted and nonpositive PSD values appear as gaps.
     """
     from matplotlib import pyplot as plt
     from matplotlib.ticker import AutoMinorLocator
@@ -345,12 +445,38 @@ def plot_psd_map(
     aspect_ratio: bool = True,
     ax: Axes | None = None,
 ) -> tuple[Figure, Axes]:
-    """Plot a 2D PSD with signed frequency axes and logarithmic colour.
+    """Plot a two-dimensional PSD with logarithmic colour scaling.
 
-    Limits are in the displayed units. DC and nonpositive PSD bins are blank.
-    A map without positive power has a colour bar only if both colour
-    limits are supplied. Pass an existing ax to embed the map.
-    Return the figure and axes without showing the figure.
+    Parameters
+    ----------
+    spectrum : mapping
+        Spectrum from psd_2d with signed X and Y frequencies.
+    axes_unit : {"m", "mm", "um"}, optional
+        Length unit used for spatial frequency.
+    height_unit : {"um", "nm", "A"}, optional
+        Height unit used for the PSD colour scale.
+    xmin, xmax, ymin, ymax : float, optional
+        Frequency bounds in displayed units.
+    vmin, vmax : float, optional
+        Colour limits in displayed PSD units.
+    cmap : str or matplotlib.colors.Colormap, optional
+        Colormap for the PSD.
+    aspect_ratio : bool, optional
+        Preserve equal scaling on both frequency axes. Enabled by default.
+    ax : matplotlib.axes.Axes, optional
+        Existing axes on which to plot.
+
+    Returns
+    -------
+    fig : matplotlib.figure.Figure
+        Figure containing the PSD map.
+    ax : matplotlib.axes.Axes
+        PSD map axes. DC and nonpositive bins are blank.
+
+    Notes
+    -----
+    A map with no positive power has a colour bar only when both colour limits
+    are supplied.
     """
     from matplotlib import pyplot as plt
     from matplotlib.colors import LogNorm
@@ -395,18 +521,33 @@ def plot_polynomial_coefficients(
     notation: Literal["index", "noll", "pairs"] = "index",
     ax: Axes | None = None,
 ) -> tuple[Figure, Axes]:
-    """Plot signed coefficients from a fitted surface with heights in metres.
+    """Plot signed coefficients from a polynomial surface fit.
 
-    Plot modes from 1 through the last fitted mode, assigning zero to modes
-    omitted from the fit. Indexed labels use Noll numbering for circular
-    Zernike and the mode number for Legendre and Chebyshev. Indexed plots
-    label mode 1 and every fifth mode with their numbers, and use dots at
-    the other ticks. Set notation to "pairs" to display all index pairs. "noll" is an alias for
-    indexed notation on circular Zernike. Orange highlights radial Zernike
-    modes and Cartesian modes even about both axes.
+    Parameters
+    ----------
+    fitted : mapping
+        Fitted surface with coefficients in metres and polynomial mode
+        metadata.
+    height_unit : {"um", "nm", "A"}, optional
+        Display unit for the coefficients.
+    notation : {"index", "noll", "pairs"}, optional
+        Display mode numbers or degree pairs. For circular Zernike, noll is an
+        alias for index.
+    ax : matplotlib.axes.Axes, optional
+        Existing axes on which to plot.
 
-    Pass an existing ax to embed the chart. Return the figure and axes
-    without showing the figure.
+    Returns
+    -------
+    fig : matplotlib.figure.Figure
+        Figure containing the coefficient chart.
+    ax : matplotlib.axes.Axes
+        Coefficient axes. Omitted modes between 1 and the last fitted mode are
+        plotted at zero.
+
+    Notes
+    -----
+    Orange highlights radial Zernike modes and Cartesian modes even about both
+    axes.
     """
     from matplotlib import pyplot as plt
 
@@ -479,9 +620,13 @@ def plot_polynomial_coefficients(
 
 
 def show(*, block: bool | None = None) -> None:
-    """Display open Matplotlib figures using the active backend.
+    """Display open Matplotlib figures.
 
-    With block=None, Matplotlib chooses whether to wait for the windows to close.
+    Parameters
+    ----------
+    block : bool, optional
+        Wait for the figure windows to close. None uses Matplotlib's default
+        behavior.
     """
     from matplotlib import pyplot as plt
 
