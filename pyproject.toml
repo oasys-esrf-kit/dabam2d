@@ -4,13 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dabam2d"
-version = "2026.12.18"
+version = "2026.12.20"
 description = "Read, analyse, generate and catalogue two-dimensional metrology profiles for X-ray optics"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "CECILL-2.1"
 license-files = ["LICENSE"]
-authors = [{ name = "ESRF - The European Synchrotron" }]
+authors = [
+    { name = "Rafael Celestre" },
+    { name = "Manuel Sanchez del Rio" },
+]
 keywords = ["x-ray optics", "metrology", "surface profiles", "HDF5", "OASYS"]
 classifiers = [
     "Development Status :: 3 - Alpha",

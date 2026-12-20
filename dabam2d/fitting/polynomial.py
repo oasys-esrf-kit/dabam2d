@@ -25,14 +25,22 @@ from dabam2d.io import _ordered_axis, _real_array
 
 
 def noll_to_zern(j):
-    """
-    Convert linear Noll index to tuple of Zernike indices.
+    """Convert a Noll index to Zernike mode indices.
 
-    j is the linear Noll coordinate, n is the radial Zernike index and m is the azimuthal Zernike index.
+    Parameters
+    ----------
+    j : int
+        One-based Noll index.
 
-    @param [in] j Zernike mode Noll index
-    @return (n, m) tuple of Zernike indices
-    @see <https://oeis.org/A176988>.
+    Returns
+    -------
+    n, m : int
+        Radial degree and signed azimuthal order.
+
+    Raises
+    ------
+    ValueError
+        If j is less than one.
     """
     if j < 1:
         raise ValueError("Noll indices start at 1.")
@@ -62,33 +70,28 @@ def polynomial_modes(
     Parameters
     ----------
     x, y : array_like
-        Finite, strictly monotonic 1D axes with at least two samples each.
-    basis : str
-        "legendre" or "chebyshev" (first kind). Each axis is independently
-        mapped onto [-1, 1]. Both families use unit endpoint normalization
-        and form 2D modes as products of the two 1D polynomials.
-        "zernike_circular" uses a centered physical disk and unit RMS
-        normalization over the disk.
+        Finite, strictly monotonic one-dimensional axes with at least two
+        samples each.
+    basis : {"legendre", "chebyshev", "zernike_circular"}
+        Cartesian families use products of endpoint-normalized 1D modes on [-1,
+        1]. Circular Zernike uses unit RMS normalization over a centred
+        physical disk.
     modes : int or sequence of int
-        A positive integer selects modes 1 through that integer. A sequence
-        selects exactly the supplied positive, distinct mode numbers in order.
-        Degree pairs (x_degree, y_degree) are ordered by increasing
-        total degree, with descending x degree within each total degree.
-        Circular Zernike uses 1-based Noll indices.
+        Select the first modes or an ordered list of distinct positive mode
+        numbers. Cartesian pairs are ordered by increasing total degree, then
+        descending X degree. Circular Zernike uses Noll indices.
     coefficients : array_like, optional
-        One finite real weight per selected mode, in the same order as modes.
-        Defaults to one for each mode.
+        One finite real weight per mode. Defaults to unit weights.
     radius : float, optional
-        Circular Zernike pupil radius in the units of x and y. Defaults to
-        half the shorter axis span. The pupil is centered at the grid midpoint.
+        Circular Zernike pupil radius in axis units. Defaults to half the
+        shorter span.
 
     Returns
     -------
     dict
-        Original axes, a 2D `z` array of shape (len(y), len(x)), and `meta`
-        containing the basis, ordered modes, their degree or (n, m) pairs,
-        and coefficients. Circular Zernike values outside the pupil are NaN.
-        To generate an individual mode, select it with a one-element list.
+        Original axes, heights z[y, x], and metadata describing the basis,
+        modes, degree or (n, m) pairs, and coefficients. Heights outside a
+        circular pupil are NaN.
     """
     x, y, values, meta = _evaluate_modes(x, y, basis=basis, modes=modes, radius=radius)
     count = values.shape[0]
@@ -208,7 +211,20 @@ def _circular_modes(
 
 
 def _eval_zernike(n: int, m: int, rho: np.ndarray, theta: np.ndarray) -> np.ndarray:
-    """Evaluate a real Zernike mode with Noll normalization and angular signs."""
+    """Evaluate a real Zernike mode with Noll normalization.
+
+    Parameters
+    ----------
+    n, m : int
+        Radial degree and signed azimuthal order.
+    rho, theta : ndarray
+        Normalized radial coordinates and angles in radians.
+
+    Returns
+    -------
+    ndarray
+        Mode values at the supplied coordinates.
+    """
     order = abs(m)
     # R_n^order(rho) = rho**order * P_k^(0, order)(2*rho**2 - 1).
     radial = rho**order * eval_jacobi((n - order) // 2, 0, order, 2 * rho**2 - 1)
