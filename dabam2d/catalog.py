@@ -198,6 +198,7 @@ def filter_catalog(
     width: _Bounds | None = None,
     length: _Bounds | None = None,
     height_rms: _Bounds | None = None,
+    data_origin: str | None = None,
 ) -> list[dict[str, object]]:
     """Filter a catalog without opening its profile files.
 
@@ -214,6 +215,9 @@ def filter_catalog(
     width, length, height_rms : tuple of float or None, optional
         Inclusive bounds for the X span, Y span and RMS height, respectively,
         in metres.
+    data_origin : str, optional
+        Match experimental, hybrid or synthetic data, ignoring case and
+        surrounding whitespace.
 
     Returns
     -------
@@ -228,7 +232,7 @@ def filter_catalog(
     text_filters = {
         key: _text_key(value, key)
         for key, value in (("OPTIC", optic), ("SURFACE_SHAPE", surface_shape),
-                           ("SUBSTRATE", substrate))
+                           ("SUBSTRATE", substrate), ("DATA_ORIGIN", data_origin))
         if value is not None
     }
     bounds = {

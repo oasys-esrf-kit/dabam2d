@@ -16,6 +16,24 @@ from dabam2d.io import read_height_profile, write_height_profile
 from dabam2d.metadata import DabamMetadata
 
 
+class CatalogFilterTests(unittest.TestCase):
+    def test_data_origin(self):
+        experimental = {"OPTIC": "mirror", "DATA_ORIGIN": "experimental"}
+        hybrid = {"OPTIC": "mirror", "DATA_ORIGIN": "hybrid"}
+        synthetic = {"OPTIC": "mirror", "DATA_ORIGIN": "synthetic"}
+        lens = {"OPTIC": "lens", "DATA_ORIGIN": "synthetic"}
+        unknown = {"OPTIC": "mirror", "DATA_ORIGIN": None}
+        legacy = {"OPTIC": "mirror"}
+        profiles = [experimental, hybrid, synthetic, lens, unknown, legacy]
+        catalog = {"profiles": profiles}
+
+        self.assertEqual(filter_catalog(catalog), profiles)
+        self.assertEqual(filter_catalog(catalog, data_origin="experimental"), [experimental])
+        self.assertEqual(filter_catalog(catalog, data_origin="hybrid"), [hybrid])
+        self.assertEqual(filter_catalog(catalog, data_origin=" SYNTHETIC "), [synthetic, lens])
+        self.assertEqual(filter_catalog(catalog, optic="mirror", data_origin="synthetic"), [synthetic])
+
+
 class CatalogProfileTests(unittest.TestCase):
     def setUp(self):
         directory = TemporaryDirectory()

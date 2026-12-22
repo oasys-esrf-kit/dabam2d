@@ -87,7 +87,7 @@ write_height_profile("mirror.h5", profile, dabam=profile["dabam"])
 
 Both downloads stay in memory. `load_profile()` expects a DABAM2D file beside the summary with embedded contributor metadata and preserves the stored coordinate origin.
 
-Filtering reads the loaded summary. The profile files are opened only when selected by the caller. Filters cover optic, nominal shape, substrate, `RM`, `RS`, width, length, and height RMS. Numeric ranges are inclusive, use metres, and accept `None` for an open bound. The builder reports unsupported files and surface maps without contributor metadata in the scan statistics. Invalid profile metadata stops the rebuild and preserves the previous summary.
+Filtering reads the loaded summary. The profile files are opened only when selected by the caller. Filters cover optic, nominal shape, substrate, `RM`, `RS`, width, length, height RMS, and `data_origin` (experimental, hybrid, or synthetic). Numeric ranges are inclusive, use metres, and accept `None` for an open bound. The builder reports unsupported files and surface maps without contributor metadata in the scan statistics. Invalid profile metadata stops the rebuild and preserves the previous summary.
 
 ## OASYS and contributions
 
