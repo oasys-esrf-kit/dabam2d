@@ -6,7 +6,7 @@
 
 DABAM2D is a Python library for two-dimensional X-ray optics metrology. It reads, processes, and visualizes maps of mirrors, lenses, compound refractive lenses (CRLs), and other optical elements. It writes OASYS-compatible HDF5 files and builds searchable catalogs of measured profiles.
 
-The official DABAM2D dataset is hosted separately on [Hugging Face](https://huggingface.co/datasets/oasys-esrf-kit/dabam2d). The public pilot includes a lens, a compound refractive lens, a mirror, and a free-form profile.
+The official DABAM2D dataset is hosted separately on [Hugging Face](https://huggingface.co/datasets/oasys-esrf-kit/dabam2d).
 
 You can visualize HDF5 profiles in your browser with PaNOSC’s myHDF5 viewer. [Open the mirror example in myHDF5](https://myhdf5.hdfgroup.org/view?url=https://huggingface.co/datasets/oasys-esrf-kit/dabam2d/resolve/main/catalog/mirror-example.h5)
 
@@ -53,6 +53,8 @@ The optional `/metadata` group stores contributor fields as scalar datasets that
 
 For analysis, the library includes surface gradients and slicing, spatial filtering and profile blending, polynomial fitting, power spectral density calculations, and plotting. You can also generate synthetic surfaces from Legendre, Chebyshev or circular Zernike modes, or generate random roughness with a prescribed RMS height, power spectral density slope and roll-off frequency.
 
+`dabam2d.fitting.fit_fractal_surface()` estimates RMS height and the power spectral density slope from a measured map, along with the roll-off frequency when the data resolve it.
+
 ## Build and search a catalog
 
 Store the profile HDF5 files together in a folder. The catalog builder produces a single `dabam2d-summary.json` containing relative profile paths, searchable contributor fields, and values calculated from each map. These include the X/Y spans, focus direction where known, and PV, RMS about the mean, and P99 minus P1 for the heights and gradients.
@@ -91,7 +93,10 @@ Filtering reads the loaded summary. The profile files are opened only when selec
 
 ## OASYS and contributions
 
-The HDF5 surface layout is compatible with OASYS surface readers. The [example OASYS workspaces](https://github.com/oasys-esrf-kit/dabam2d/tree/main/oasys_workspaces/) illustrate lens and mirror workflows. Update their input paths to point to profiles available on your machine.
+The HDF5 surface layout is compatible with OASYS surface readers. The example workspaces use the `OASYS2-ESRF-EXTENSIONS` add-on. Update their input paths to point to profiles available on your machine.
+
+- Getting started ([`dabam2d-example-getting_started.ows`](oasys_workspaces/dabam2d-example-getting_started.ows))
+- Lens example ([`dabam2d-example-lens.ows`](oasys_workspaces/dabam2d-example-lens.ows))
 
 If you have metrology profiles to contribute, contact the project through the [issue tracker](https://github.com/oasys-esrf-kit/dabam2d/issues) to discuss the measurement, attribution, and permission to redistribute the data.
 
