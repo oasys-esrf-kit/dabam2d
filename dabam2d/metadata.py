@@ -11,8 +11,11 @@ import re
 
 __all__ = ["DabamMetadata", "OPTICS", "SURFACE_SHAPES", "DATA_ORIGINS"]
 
+#: Accepted optic types.
 OPTICS = ("mirror", "lens", "CRL", "grating", "free-form", "unknown")
+#: Accepted origins for measured and synthetic data.
 DATA_ORIGINS = ("experimental", "synthetic", "hybrid")
+#: Accepted nominal surface shapes.
 SURFACE_SHAPES = (
     "plane", "sphere", "ellipsoid", "hyperboloid", "paraboloid", "toroid",
     "conic", "free-form", "unknown",
